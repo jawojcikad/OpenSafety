@@ -1,0 +1,1 @@
+ALTER TABLE `mfa_factors` ADD `last_counter` integer DEFAULT 0 NOT NULL;

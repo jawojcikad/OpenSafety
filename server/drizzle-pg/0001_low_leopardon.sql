@@ -1,0 +1,1 @@
+ALTER TABLE "sso_connections" ADD COLUMN "allow_unverified_email" boolean DEFAULT false NOT NULL;

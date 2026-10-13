@@ -1,0 +1,52 @@
+# ── Dependencies ────────────────────────────────────────────────────────
+node_modules/
+
+# ── Build output ─────────────────────────────────────────────────────────
+# Generated artefacts are never committed; rebuild with `bun run build` /
+# `bun run docs:build`. The documentation *sources* live in docs/src and are
+# tracked; docs/*.html is the rendered output of those sources.
+dist/
+docs/*.html
+
+# ── Secrets and local configuration ──────────────────────────────────────
+# .env.example IS tracked on purpose: it documents the variable surface with
+# empty values. Anything with a real value must never be committed.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+.netrc
+credentials.json
+service-account*.json
+
+# ── Runtime data ─────────────────────────────────────────────────────────
+server/data/
+!server/data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+uploads/
+
+# ── Logs and coverage ────────────────────────────────────────────────────
+*.log
+logs/
+coverage/
+.nyc_output/
+
+# ── Editor and OS noise ──────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp

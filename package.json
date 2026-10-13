@@ -1,0 +1,41 @@
+{
+  "name": "opensafety",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenSafety \u2014 field-first safety operations platform (inspections, CAPA, offline mobile)",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "setup": "bun install && bun run db:push && bun run db:seed",
+    "dev": "bun run --filter '*' dev",
+    "dev:server": "cd server && bun run dev",
+    "dev:web": "cd web && bun run dev",
+    "build": "cd web && bun run build",
+    "start": "cd server && bun run start",
+    "typecheck": "cd server && bun run typecheck && cd ../web && bun run typecheck",
+    "db:push": "cd server && bun run db:push",
+    "db:seed": "cd server && bun run db:seed",
+    "db:studio": "cd server && bun run db:studio",
+    "db:reset": "cd server && bun run db:reset",
+    "smoke": "cd server && bun run smoke",
+    "worker": "cd server && bun run worker",
+    "db:matrix": "cd server && bun run db:matrix",
+    "check:redis": "cd server && bun run redis:check",
+    "check:scale": "cd server && bun run scale:check",
+    "db:migrate:pg": "cd server && bun run db:migrate:pg",
+    "check:audit-chain": "cd server && bun run check:audit-chain",
+    "check:url-guard": "cd server && bun run check:url-guard",
+    "check:i18n": "cd web && bun run i18n:audit",
+    "docs:build": "bun run docs/src/build.ts",
+    "check:docs": "bunx tsc --noEmit --project docs/tsconfig.json"
+  },
+  "engines": {
+    "bun": ">=1.1.0"
+  },
+  "devDependencies": {
+    "workbox-window": "^7.4.1"
+  }
+}

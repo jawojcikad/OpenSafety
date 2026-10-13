@@ -1,0 +1,39 @@
+{
+  "name": "@opensafety/server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "db:push": "bun run db:generate && bun run db:migrate",
+    "db:seed": "bun run db:migrate && bun src/db/seed.ts",
+    "db:reset": "rm -rf data/safeguard.db data/safeguard.db-wal data/safeguard.db-shm && bun run db:generate && bun run db:migrate && bun src/db/seed.ts",
+    "typecheck": "tsc --noEmit",
+    "smoke": "bun scripts/smoke.ts",
+    "db:generate": "drizzle-kit generate --config drizzle.config.ts",
+    "db:migrate": "bun src/db/migrate.ts",
+    "worker": "bun src/worker.ts",
+    "db:generate:pg": "drizzle-kit generate --config drizzle.pg.config.ts",
+    "db:migrate:pg": "DB_DRIVER=postgres bun src/db/migrate.ts",
+    "db:reset:pg": "DB_DRIVER=postgres bun src/db/migrate.ts && DB_DRIVER=postgres bun src/db/seed.ts",
+    "db:matrix": "bun scripts/db-matrix-check.ts",
+    "redis:check": "bun scripts/redis-check.ts",
+    "scale:check": "bun scripts/scale-check.ts",
+    "check:url-guard": "bun scripts/url-guard-check.ts",
+    "check:audit-chain": "bun scripts/audit-chain-check.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.44.2",
+    "hono": "^4.9.2",
+    "pg": "^8.23.1",
+    "zod": "^3.25.67"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.2.17",
+    "@types/node": "^24.3.0",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.4",
+    "typescript": "^5.9.2"
+  }
+}
