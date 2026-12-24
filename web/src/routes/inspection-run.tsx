@@ -146,13 +146,29 @@ export default function InspectionRunPage() {
     return () => clearInterval(timer)
   }, [inspection])
 
+  // Hold the latest debounced draft per item so submit/unmount flushes instead of dropping them.
+  const pendingDrafts = useRef<Map<string, AnswerDraft>>(new Map())
+
   // Flush debounced writes when leaving the page.
   useEffect(() => {
     const timers = debounceTimers.current
+    const pending = pendingDrafts.current
     return () => {
       for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+      for (const [itemId, draft] of pending.entries()) {
+        void saveAnswer(id, itemId, {
+          value: draft.value,
+          compliant: draft.compliant,
+          na: draft.na,
+          note: draft.note ? draft.note : null,
+          photoIds: draft.photoIds,
+          clientUpdatedAt: draft.clientUpdatedAt,
+        }).catch(() => undefined)
+      }
+      pending.clear()
     }
-  }, [])
+  }, [id])
 
   const persist = useCallback(
     async (itemId: string, draft: AnswerDraft) => {
@@ -209,10 +225,12 @@ export default function InspectionRunPage() {
 
       const timer = debounceTimers.current.get(itemId)
       if (timer) clearTimeout(timer)
+      pendingDrafts.current.set(itemId, next)
       debounceTimers.current.set(
         itemId,
         setTimeout(() => {
           debounceTimers.current.delete(itemId)
+          pendingDrafts.current.delete(itemId)
           void persist(itemId, next)
         }, 350),
       )
@@ -228,12 +246,17 @@ export default function InspectionRunPage() {
 
   const doSubmit = async (force = false) => {
     if (!inspection) return
-    // Make sure every debounce lands before submitting.
+    // Flush every pending debounced answer so taps made right before Submit are never lost.
     for (const timer of debounceTimers.current.values()) clearTimeout(timer)
     debounceTimers.current.clear()
+    const toFlush = [...pendingDrafts.current.entries()]
+    pendingDrafts.current.clear()
 
     setSubmitting(true)
     try {
+      if (toFlush.length > 0) {
+        await Promise.all(toFlush.map(([itemId, draft]) => persist(itemId, draft)))
+      }
       const result = await submitInspection(id, {
         notes: submitNotes.trim() || null,
         force,

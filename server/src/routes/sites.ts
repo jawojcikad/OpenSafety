@@ -211,11 +211,17 @@ routes.delete('/:id', requireRole('admin'), async (c) => {
     .limit(1)
   if (!existing) throw notFound('Site not found')
 
-  const [used] = await db
-    .select({ value: count(inspections.id) })
-    .from(inspections)
-    .where(and(eq(inspections.siteId, id), eq(inspections.orgId, orgId)))
-  if ((used?.value ?? 0) > 0) {
+  const [[usedInspections], [usedIssues]] = await Promise.all([
+    db
+      .select({ value: count(inspections.id) })
+      .from(inspections)
+      .where(and(eq(inspections.siteId, id), eq(inspections.orgId, orgId))),
+    db
+      .select({ value: count(issues.id) })
+      .from(issues)
+      .where(and(eq(issues.siteId, id), eq(issues.orgId, orgId))),
+  ])
+  if ((usedInspections?.value ?? 0) > 0 || (usedIssues?.value ?? 0) > 0) {
     await db.update(sites).set({ isActive: false }).where(and(eq(sites.id, id), eq(sites.orgId, orgId)))
     record({
       userId: actor.id,

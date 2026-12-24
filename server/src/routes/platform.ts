@@ -434,7 +434,7 @@ routes.post('/:id/purge', async (c) => {
     })
   }
 
-  const purgeJobId = await queuePurgeOrg(id)
+  const purgeJobId = await queuePurgeOrg(id, purgeAt)
 
   await recordSync({
     userId: actor.id,
@@ -453,10 +453,22 @@ routes.post('/:id/purge', async (c) => {
 routes.post('/:id/cancel-purge', async (c) => {
   const id = c.req.param('id')
   const actor = c.get('user')
+  const [row] = await db.select().from(organizations).where(eq(organizations.id, id)).limit(1)
+  if (!row) throw notFound('Instance not found')
+  if (row.status !== 'purging') {
+    throw conflict('This instance is not scheduled for erasure')
+  }
+
   await db
     .update(organizations)
     .set({ status: 'active', purgeScheduledAt: null, updatedAt: new Date() })
     .where(eq(organizations.id, id))
+
+  // Cancel any pending erasure job so it never runs after cancellation.
+  await db
+    .update(jobs)
+    .set({ status: 'cancelled', updatedAt: new Date() })
+    .where(and(eq(jobs.orgId, id), eq(jobs.kind, 'org.purge'), eq(jobs.status, 'pending')))
 
   await recordSync({
     userId: actor.id,
@@ -465,7 +477,7 @@ routes.post('/:id/cancel-purge', async (c) => {
     action: 'platform.instance_purge_cancelled',
     entity: 'organization',
     entityId: id,
-    summary: `${actor.name} cancelled the erasure of an instance`,
+    summary: `${actor.name} cancelled the erasure of instance ${row.name}`,
   })
   return c.json({ ok: true })
 })
@@ -483,9 +495,19 @@ routes.get('/jobs/list', async (c) => {
 
 routes.post('/jobs/:id/retry', async (c) => {
   const id = c.req.param('id')
+  const [existing] = await db.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, id)).limit(1)
+  if (!existing) throw notFound('Job not found')
   await db
     .update(jobs)
-    .set({ status: 'pending', runAt: new Date(), lockedBy: null, lockedAt: null, updatedAt: new Date() })
+    .set({
+      status: 'pending',
+      attempts: 0,
+      lastError: null,
+      runAt: new Date(),
+      lockedBy: null,
+      lockedAt: null,
+      updatedAt: new Date(),
+    })
     .where(eq(jobs.id, id))
   return c.json({ ok: true })
 })

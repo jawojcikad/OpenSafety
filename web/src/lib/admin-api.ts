@@ -223,7 +223,11 @@ export const platform = {
       storageMb: number
       queue: { pending: number; running: number; failed: number }
     }>('/api/platform/stats'),
-  detail: (id: string) => api.get<{ instance: FleetInstance }>(`/api/platform/${id}`),
+  detail: (id: string) =>
+    api.get<{
+      instance: FleetInstance
+      planCatalog?: { limits: Record<Plan, OrgLimits>; features: Record<Plan, OrgFeatures> }
+    }>(`/api/platform/${id}`),
   provision: (body: { name: string; slug?: string; plan?: Plan; isolationMode?: IsolationMode; locale?: string; timezone?: string; dataRegion?: string; ownerEmail?: string }) =>
     api.post<{ instance: FleetInstance }>('/api/platform', body),
   update: (id: string, patch: Partial<{ name: string; plan: Plan; status: OrgStatus; dataRegion: string; defaultLocale: string; defaultTimezone: string; limits: Partial<OrgLimits>; features: Partial<OrgFeatures> }>) =>

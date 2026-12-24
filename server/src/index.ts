@@ -105,6 +105,39 @@ export function createApp(): Hono<AppEnv> {
     await next()
   })
 
+  // CSRF defence-in-depth for cookie-authenticated mutations (especially
+  // multipart uploads and empty-body POSTs that bypass CORS preflight).
+  // Bearer-authenticated API calls and non-browser clients (no Origin/Sec-Fetch-Site)
+  // pass through untouched.
+  app.use('/api/*', async (c, next) => {
+    const method = c.req.method
+    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return next()
+    if (c.req.header('authorization')) return next()
+
+    const allowedOrigins = new Set<string>([
+      ...env.corsOrigins,
+      ...(env.publicOrigin ? [env.publicOrigin] : []),
+    ])
+    const requestUrlOrigin = (() => {
+      try {
+        return new URL(c.req.url).origin
+      } catch {
+        return ''
+      }
+    })()
+    if (requestUrlOrigin) allowedOrigins.add(requestUrlOrigin)
+
+    const origin = c.req.header('origin')
+    if (origin && !allowedOrigins.has(origin)) {
+      throw new ApiError(403, 'Cross-origin request blocked', 'csrf_origin_mismatch')
+    }
+    const fetchSite = c.req.header('sec-fetch-site')
+    if (fetchSite === 'cross-site' && (!origin || !allowedOrigins.has(origin))) {
+      throw new ApiError(403, 'Cross-site request blocked', 'csrf_cross_site')
+    }
+    return next()
+  })
+
   // API-token authentication runs ahead of every route: a bearer token is a
   // complete credential, while cookie sessions keep working unchanged.
   app.use('/api/*', apiTokenAuth)

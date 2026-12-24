@@ -10,6 +10,7 @@ import {
 } from '../lib/admin-api'
 import { queryKeys } from '../lib/query'
 import { useI18n } from '../lib/i18n'
+import { useSession } from '../lib/session'
 import { api } from '../lib/api'
 import { formatDate, formatDateTime, formatRelative, membershipRoleLabel } from '../lib/format'
 import type { Site, TemplateSummary } from '../lib/types'
@@ -69,15 +70,22 @@ const DELIVERY_KEY: Record<string, string> = {
 
 export default function SecurityPage() {
   const { t } = useI18n()
+  const { hasPermission } = useSession()
   const [tab, setTab] = useState<TabId>('mfa')
 
   const tabs: { id: TabId; label: string }[] = [
     { id: 'mfa', label: t('security.tab.mfa') },
-    { id: 'sso', label: t('security.tab.sso') },
-    { id: 'tokens', label: t('security.tab.tokens') },
-    { id: 'webhooks', label: t('security.tab.webhooks') },
-    { id: 'schedules', label: t('security.tab.schedules') },
+    ...(hasPermission('sso:manage') ? [{ id: 'sso' as const, label: t('security.tab.sso') }] : []),
+    ...(hasPermission('apikey:read') || hasPermission('apitoken:manage')
+      ? [{ id: 'tokens' as const, label: t('security.tab.tokens') }]
+      : []),
+    ...(hasPermission('webhook:manage') ? [{ id: 'webhooks' as const, label: t('security.tab.webhooks') }] : []),
+    ...(hasPermission('schedule:manage') || hasPermission('inspection:read')
+      ? [{ id: 'schedules' as const, label: t('security.tab.schedules') }]
+      : []),
   ]
+
+  const activeTab = tabs.some((entry) => entry.id === tab) ? tab : 'mfa'
 
   return (
     <div className="space-y-6">
@@ -85,13 +93,13 @@ export default function SecurityPage() {
         title={t('security.title')}
         subtitle={<span className="text-muted">{t('security.subtitle')}</span>}
       />
-      <Tabs tabs={tabs} value={tab} onChange={setTab} className="border-b border-edge" />
+      <Tabs tabs={tabs} value={activeTab} onChange={setTab} className="border-b border-edge" />
 
-      {tab === 'mfa' ? <MfaTab /> : null}
-      {tab === 'sso' ? <SsoTab /> : null}
-      {tab === 'tokens' ? <TokensTab /> : null}
-      {tab === 'webhooks' ? <WebhooksTab /> : null}
-      {tab === 'schedules' ? <SchedulesTab /> : null}
+      {activeTab === 'mfa' ? <MfaTab /> : null}
+      {activeTab === 'sso' ? <SsoTab /> : null}
+      {activeTab === 'tokens' ? <TokensTab /> : null}
+      {activeTab === 'webhooks' ? <WebhooksTab /> : null}
+      {activeTab === 'schedules' ? <SchedulesTab /> : null}
     </div>
   )
 }

@@ -446,13 +446,72 @@ async function main(): Promise<void> {
   })
   check('inspectors can start an inspection', inspectorRun.status === 201, inspectorRun.body)
   if (inspectorRun.status === 201) {
-    const inspectorSubmit = await api(`/api/inspections/${inspectorRun.body.inspection.id}/submit`, {
+    const runId = inspectorRun.body.inspection.id
+    const bypassSubmit = await api(`/api/inspections/${runId}`, {
+      method: 'PATCH',
+      jar: inspectorJar,
+      body: JSON.stringify({ status: 'submitted' }),
+      expectStatus: 400,
+    })
+    check('PATCH cannot bypass POST /submit to mark an inspection submitted', bypassSubmit.status === 400, bypassSubmit.body)
+
+    const inspectorSubmit = await api(`/api/inspections/${runId}/submit`, {
       method: 'POST',
       jar: inspectorJar,
       body: JSON.stringify({ force: true, autoRaise: false }),
     })
     check('inspectors can submit their own inspection', inspectorSubmit.status === 200, inspectorSubmit.body)
+
+    const mutateSubmitted = await api(`/api/inspections/${runId}/answers/${items[0]!.id}`, {
+      method: 'PUT',
+      jar: inspectorJar,
+      body: JSON.stringify({ value: false }),
+      expectStatus: 409,
+    })
+    check('answers on a submitted inspection cannot be mutated (409)', mutateSubmitted.status === 409, mutateSubmitted.body)
+
+    const inspectorClose = await api(`/api/inspections/${runId}`, {
+      method: 'PATCH',
+      jar: inspectorJar,
+      body: JSON.stringify({ status: 'closed' }),
+      expectStatus: 403,
+    })
+    check('inspectors cannot close a submitted inspection (403)', inspectorClose.status === 403, inspectorClose.body)
   }
+
+  // Regression: inspectors cannot bypass issue:verify via PATCH { status: 'closed' }.
+  const inspectorIssue = await api<{ issue: { id: string } }>('/api/issues', {
+    method: 'POST',
+    jar: inspectorJar,
+    body: JSON.stringify({ title: 'Inspector compliance check', siteId: site.id, severity: 'medium' }),
+  })
+  if (inspectorIssue.status === 201) {
+    const selfClose = await api(`/api/issues/${inspectorIssue.body.issue.id}`, {
+      method: 'PATCH',
+      jar: inspectorJar,
+      body: JSON.stringify({ status: 'closed' }),
+      expectStatus: 403,
+    })
+    check('inspectors cannot close corrective actions without issue:verify (403)', selfClose.status === 403, selfClose.body)
+  }
+
+  const inspectorSsoDenied = await api('/api/sso/config', { jar: inspectorJar, expectStatus: 403 })
+  check('inspectors cannot read SSO configuration (403)', inspectorSsoDenied.status === 403, inspectorSsoDenied.body)
+
+  const badBrandingUrl = await api('/api/organizations/current', {
+    method: 'PATCH',
+    body: JSON.stringify({ branding: { supportUrl: 'javascript:alert(1)' } }),
+    expectStatus: 400,
+  })
+  check('branding.supportUrl rejects javascript: URLs (400)', badBrandingUrl.status === 400, badBrandingUrl.body)
+
+  const csrfBlocked = await api('/api/sites', {
+    method: 'POST',
+    headers: { Origin: 'https://evil.example' },
+    body: JSON.stringify({ name: 'CSRF probe', code: 'CSRF-PROBE' }),
+    expectStatus: 403,
+  })
+  check('cross-origin cookie mutations are blocked by CSRF guard (403)', csrfBlocked.status === 403, csrfBlocked.body)
 
   // Regression: managers must be admitted to manager routes (roster, audit, verify, sites).
   const managerJar = new Session()
@@ -487,10 +546,17 @@ async function main(): Promise<void> {
   })
   check('invalid payloads return 400 with details', invalid.status === 400 && Array.isArray(invalid.body.error?.details), invalid.body)
 
+  const stolenCookieHeader = session.header()
   const logout = await api('/api/auth/logout', { method: 'POST' })
   check('logout succeeds', logout.status === 200)
   const afterLogout = await api('/api/sites', { expectStatus: 401 })
   check('session is invalid after logout', afterLogout.status === 401)
+  const stolenAccessReplay = await fetch(`${BASE}/api/sites`, { headers: { Cookie: stolenCookieHeader } })
+  check(
+    'a copied access-token cookie stops working immediately after logout (401)',
+    stolenAccessReplay.status === 401,
+    stolenAccessReplay.status,
+  )
 
   await tenantIsolationSection(adminId)
 
@@ -558,6 +624,30 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
     expectStatus: 403,
   })
   check('a read-only token cannot create inspections', tokenWriteInspection.status === 403, tokenWriteInspection.body)
+
+  const siteOnlyToken = await api<{ token: string; id: string }>('/api/tokens', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Smoke site-only token', scopes: ['site:read'] }),
+  })
+  if (siteOnlyToken.status === 201) {
+    const schedDenied = await api('/api/schedules', {
+      jar: null,
+      headers: { Authorization: `Bearer ${siteOnlyToken.body.token}` },
+      expectStatus: 403,
+    })
+    check('a site-only token cannot read schedules (403)', schedDenied.status === 403, schedDenied.body)
+
+    const tokenMine = await api<{ instances: { id: string }[] }>('/api/organizations/mine', {
+      jar: null,
+      headers: { Authorization: `Bearer ${siteOnlyToken.body.token}` },
+    })
+    check(
+      'an org-scoped token only sees its own instance on /organizations/mine',
+      tokenMine.status === 200 && tokenMine.body.instances.length === 1,
+      tokenMine.body,
+    )
+    await api(`/api/tokens/${siteOnlyToken.body.id}`, { method: 'DELETE' })
+  }
 
   const tokenListTokens = await api('/api/tokens', {
     jar: null,
@@ -1013,6 +1103,38 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
 
     const admitted = await api<{ sites: unknown[] }>('/api/sites', { jar: secondJar })
     check('the API admits the session once the second factor is proven', admitted.status === 200)
+
+    // Regression: once a user already has an enabled TOTP factor, a new
+    // password-only session (`mfa: false`) must NOT be able to enrol a fresh
+    // factor or disable the existing one to bypass MFA.
+    const attackerJar = new Session()
+    await api('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'marek@opensafety.dev', password: 'safety2026' }),
+      jar: attackerJar,
+    })
+    const bypassSetup = await api<{ error?: { code?: string } }>('/api/mfa/setup', {
+      method: 'POST',
+      jar: attackerJar,
+      body: JSON.stringify({ label: 'Attacker authenticator' }),
+      expectStatus: 403,
+    })
+    check(
+      'an unverified session cannot enrol a new factor when MFA is already enabled (403)',
+      bypassSetup.status === 403 && bypassSetup.body.error?.code === 'mfa_required',
+      bypassSetup.body,
+    )
+    const bypassDisable = await api<{ error?: { code?: string } }>('/api/mfa/disable', {
+      method: 'POST',
+      jar: attackerJar,
+      body: JSON.stringify({ factorId: mfaSetup.body.factorId, code: '000000' }),
+      expectStatus: 403,
+    })
+    check(
+      'an unverified session cannot disable an authenticator (403)',
+      bypassDisable.status === 403 && bypassDisable.body.error?.code === 'mfa_required',
+      bypassDisable.body,
+    )
 
     // Leave the shared instance as we found it.
     await api('/api/mfa/disable', {

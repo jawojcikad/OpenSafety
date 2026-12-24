@@ -385,12 +385,25 @@ routes.patch('/:id', requirePermission('inspection:run'), async (c) => {
     patch.assigneeId = body.assigneeId
   }
   if (body.scheduledFor !== undefined) patch.scheduledFor = body.scheduledFor ? new Date(body.scheduledFor) : null
-  if (body.status !== undefined) {
-    if (existing.status === 'submitted' && body.status !== 'closed') {
+  if (body.status !== undefined && body.status !== existing.status) {
+    if (existing.status === 'closed') {
+      throw conflict('A closed inspection cannot change status')
+    }
+    if (body.status === 'submitted') {
+      throw badRequest('Submit inspections through POST /api/inspections/:id/submit')
+    }
+    if (body.status === 'closed') {
+      if (existing.status !== 'submitted') {
+        throw conflict('Only a submitted inspection can be closed')
+      }
+      if (!canManageAll) {
+        throw forbidden('Only a manager or administrator can close an inspection')
+      }
+      patch.closedAt = new Date()
+    } else if (existing.status === 'submitted') {
       throw conflict('A submitted inspection can only move to closed')
     }
     patch.status = body.status
-    if (body.status === 'closed') patch.closedAt = new Date()
   }
 
   await db.update(inspections).set(patch).where(and(eq(inspections.id, id), eq(inspections.orgId, orgId)))
@@ -425,7 +438,9 @@ routes.put('/:id/answers/:itemId', requirePermission('inspection:run'), async (c
   const actor = c.get('user')
 
   const inspection = await inspectionOrThrow(id, orgId)
-  if (inspection.status === 'closed') throw conflict('This inspection is closed')
+  if (inspection.status === 'submitted' || inspection.status === 'closed') {
+    throw conflict('Submitted or closed inspections cannot be modified')
+  }
   const canManageAll = actor.permissions.includes('*') || actor.permissions.includes('inspection:manage')
   if (inspection.inspectorId !== actor.id && !canManageAll) {
     throw forbidden('Only the inspector can answer this checklist')
@@ -603,9 +618,33 @@ routes.post('/:id/submit', requirePermission('inspection:run'), async (c) => {
 
 /** Re-inspect: fresh inspection from the same frozen snapshot. */
 routes.post('/:id/duplicate', requirePermission('inspection:create'), async (c) => {
-  const orgId = c.get('org').id
+  const org = c.get('org')
+  const orgId = org.id
   const source = await inspectionOrThrow(c.req.param('id'), orgId)
   const actor = c.get('user')
+
+  const [site] = await db
+    .select({ id: sites.id })
+    .from(sites)
+    .where(and(eq(sites.id, source.siteId), eq(sites.orgId, orgId), eq(sites.isActive, true)))
+    .limit(1)
+  if (!site) throw badRequest('This inspection’s site is archived and cannot be re-inspected')
+
+  if (org.limits.inspectionsPerMonth > 0 && !actor.isPlatformAdmin) {
+    const monthStart = new Date()
+    monthStart.setDate(1)
+    monthStart.setHours(0, 0, 0, 0)
+    const [{ value: monthly } = { value: 0 }] = await db
+      .select({ value: count() })
+      .from(inspections)
+      .where(and(eq(inspections.orgId, orgId), gte(inspections.createdAt, monthStart)))
+    if ((monthly ?? 0) >= org.limits.inspectionsPerMonth) {
+      throw conflict(
+        `Monthly inspection limit reached (${org.limits.inspectionsPerMonth}) — upgrade the plan to start more`,
+      )
+    }
+  }
+
   const now = new Date()
 
   const itemCount = source.snapshot.sections.reduce((total, section) => total + section.items.length, 0)

@@ -693,7 +693,16 @@ function ManageModal({ target, onClose }: { target: FleetInstance | null; onClos
           ) : null}
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label={t('platform.edit.plan')} hint={t('platform.edit.planHint')}>
-              <Select value={plan} onChange={(event) => setPlan(event.target.value as Plan)}>
+              <Select
+                value={plan}
+                onChange={(event) => {
+                  const nextPlan = event.target.value as Plan
+                  setPlan(nextPlan)
+                  const catalog = detail.data?.planCatalog
+                  if (catalog?.limits?.[nextPlan]) setLimits(catalog.limits[nextPlan])
+                  if (catalog?.features?.[nextPlan]) setFeatures(catalog.features[nextPlan])
+                }}
+              >
                 {PLANS.map((option) => (
                   <option key={option} value={option}>
                     {planLabel(option)}

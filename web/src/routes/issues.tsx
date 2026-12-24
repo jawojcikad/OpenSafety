@@ -116,13 +116,15 @@ export default function IssuesPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { user, canVerify } = useSession()
+  const { user, canVerify, hasPermission } = useSession()
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const toast = useToast()
 
   const userId = user?.id ?? ''
-  const canAssign = user?.role === 'admin' || user?.role === 'manager'
+  const canCreate = hasPermission('issue:create')
+  const canManageIssues = hasPermission('issue:manage')
+  const canAssign = canManageIssues
 
   /* --- the URL is the single source of truth for filters --- */
 
@@ -381,9 +383,9 @@ export default function IssuesPage() {
 
   const issue = detail.data?.issue
   const canEdit = Boolean(
-    user && issue && (user.role !== 'inspector' || issue.createdBy === user.id || issue.assigneeId === user.id),
+    user && issue && canCreate && (canManageIssues || issue.createdBy === user.id || issue.assigneeId === user.id),
   )
-  const canChangeSeverity = Boolean(user && issue && (user.role !== 'inspector' || issue.createdBy === user.id))
+  const canChangeSeverity = Boolean(user && issue && canCreate && (canManageIssues || issue.createdBy === user.id))
 
   const activeSites = useMemo(
     () => (sites.data?.sites ?? []).filter((site) => site.isActive).sort((a, b) => a.name.localeCompare(b.name)),
@@ -412,9 +414,11 @@ export default function IssuesPage() {
           </span>
         }
         action={
-          <Button variant="primary" onClick={() => setCreateOpen(true)}>
-            {t('issues.new')}
-          </Button>
+          canCreate ? (
+            <Button variant="primary" onClick={() => setCreateOpen(true)}>
+              {t('issues.new')}
+            </Button>
+          ) : null
         }
       />
 
@@ -640,11 +644,11 @@ export default function IssuesPage() {
                   <Button size="sm" onClick={clearFilters}>
                     {t('common.clearFilters')}
                   </Button>
-                ) : (
+                ) : canCreate ? (
                   <Button size="sm" variant="primary" onClick={() => setCreateOpen(true)}>
                     {t('issues.new')}
                   </Button>
-                )
+                ) : null
               }
             />
           )}

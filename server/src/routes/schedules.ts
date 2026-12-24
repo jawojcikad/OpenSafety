@@ -163,7 +163,7 @@ function serializeSchedule(
 
 const SCHEDULE_PAGE = 100
 
-routes.get('/', async (c) => {
+routes.get('/', requirePermission('inspection:read'), async (c) => {
   const orgId = c.get('org').id
   // Bounded: every schedule becomes recurring work for the worker, so the list
   // is paged rather than materialised in full on every request.

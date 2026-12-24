@@ -25,12 +25,13 @@ import {
 } from '../components/ui'
 import type { Role, User } from '../lib/types'
 
-const ROLES: Role[] = ['admin', 'manager', 'inspector']
+const ROLES: Role[] = ['admin', 'manager', 'inspector', 'viewer']
 
 const ROLE_STYLE: Record<Role, string> = {
   admin: 'border-info/30 bg-info/15 text-info',
   manager: 'border-brand/30 bg-brand/15 text-brand',
   inspector: 'border-edge bg-raised text-muted',
+  viewer: 'border-edge bg-raised text-faint',
 }
 
 const SELF_HINT = 'team.selfHint'
@@ -107,9 +108,9 @@ export default function TeamPage() {
   const users = data?.users ?? []
 
   const summary = useMemo(() => {
-    const count = { admin: 0, manager: 0, inspector: 0, active: 0 }
+    const count: Record<Role | 'active', number> = { admin: 0, manager: 0, inspector: 0, viewer: 0, active: 0 }
     for (const person of users) {
-      count[person.role] += 1
+      if (person.role in count) count[person.role] += 1
       if (person.isActive) count.active += 1
     }
     return { total: users.length, ...count }

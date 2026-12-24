@@ -151,6 +151,7 @@ export const apiTokenAuth = createMiddleware<AppEnv>(async (c, next) => {
   // Tells `requireAuth` that this request is already authenticated, so it must
   // not demand a session cookie and overwrite the token's narrower authority.
   c.set('tokenAuth', true)
+  c.set('mfaVerified', true)
 
   // Usage stamping is bookkeeping: never let it fail the request.
   void (async () => {
@@ -264,13 +265,17 @@ routes.post('/', requirePermission('apitoken:manage'), requireFeature('apiAccess
     })
   }
 
-  // A token must never be able to widen itself: it can only mint a token whose
-  // scopes it already holds itself.
-  if (c.get('tokenAuth')) {
+  // Neither an API token nor a non-admin custom role may mint scopes it does
+  // not hold itself (org admins with `org:manage` and platform admins may mint
+  // any grantable scope, including SCIM service-account scopes).
+  const isOrgAdmin =
+    !c.get('tokenAuth') &&
+    (actor.isPlatformAdmin || actor.permissions.includes('*') || actor.permissions.includes('org:manage'))
+  if (!isOrgAdmin) {
     const held = new Set(actor.permissions)
     const beyond = scopes.filter((permission) => !held.has(permission))
     if (beyond.length > 0) {
-      throw forbidden(`A token cannot mint scopes it does not hold: ${beyond.join(', ')}`)
+      throw forbidden(`Cannot mint scopes you do not hold: ${beyond.join(', ')}`)
     }
   }
 
@@ -334,7 +339,7 @@ routes.delete('/:id', requirePermission('apitoken:manage'), async (c) => {
   return c.json({ ok: true, token: serializeToken({ ...row, revokedAt: row.revokedAt ?? new Date() }) })
 })
 
-routes.post('/rotate/:id', requirePermission('apitoken:manage'), async (c) => {
+routes.post('/rotate/:id', requirePermission('apitoken:manage'), requireFeature('apiAccess'), async (c) => {
   const org = c.get('org')
   const actor = c.get('user')
   const previous = await tokenInOrg(c)

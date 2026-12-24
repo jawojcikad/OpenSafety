@@ -105,41 +105,13 @@ export function countWhereTrue(column: SQLWrapper): SQL {
   return sql`sum(case when ${column} = 1 then 1 else 0 end)`
 }
 
-/** JSON field extraction, used by the notification/export filters. */
-export function jsonValue(column: SQLWrapper, path: string): SQL {
-  if (supportsPostgres) return sql`${column}->>'${path}'`
-  return sql`json_extract(${column}, '$.${path}')`
-}
-
-/** Upsert conflict target clause for the few raw upserts we still write. */
-export function onConflictUpdate(columns: string[]): string {
-  if (!supportsPostgres) {
-    return `on conflict(${columns.join(', ')}) do update set ${columns
-      .map((column) => `${column}=excluded.${column}`)
-      .join(', ')}`
-  }
-  return `on conflict (${columns.join(', ')}) do update set ${columns
-    .map((column) => `${column}=excluded.${column}`)
-    .join(', ')}`
-}
-
-/**
- * Builds the `IN (...)` predicate the tenant filters need. Written as raw SQL
- * because the Drizzle `inArray` helper expands to a different placeholder
- * syntax per driver when the list is dynamic.
- */
-export function inList(column: SQLWrapper, values: string[]): SQL {
-  if (values.length === 0) return sql`false`
-  return sql`${column} in ${values}`
-}
-
 /**
  * Case-insensitive containment, for search boxes.
  *
  * The needle is bound as a parameter rather than interpolated: a search term
  * containing `'` would otherwise be a syntax error at best and an injection at
- * worst. `LIKE` wildcards inside the term are escaped so a literal `%` searches
- * for a percent sign.
+ * worst. `LIKE` wildcards inside the term are escaped with an explicit
+ * `ESCAPE '\'` clause so SQLite and PostgreSQL both treat `%` and `_` literally.
  */
 export function containsInsensitive(column: SQLWrapper, needle: string): SQL {
   const operator = supportsPostgres ? 'ILIKE' : 'LIKE'
@@ -147,7 +119,7 @@ export function containsInsensitive(column: SQLWrapper, needle: string): SQL {
   const escaped = needle.toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`)
   // A plain string interpolated into a template becomes an inline literal, so
   // the pattern is bound explicitly as a parameter.
-  return sql`lower(${column}) ${sql.raw(operator)} ${new Param(`%${escaped}%`)}`
+  return sql`lower(${column}) ${sql.raw(operator)} ${new Param(`%${escaped}%`)} ESCAPE '\\'`
 }
 
 /**

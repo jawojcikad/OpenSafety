@@ -187,53 +187,57 @@ routes.post('/', requirePermission('template:manage'), async (c) => {
   const now = new Date()
 
   const templateId = newId('tpl')
-  await db.insert(templates).values({
-    id: templateId,
-    name: body.name,
-    description: body.description ?? null,
-    category: body.category ?? null,
-    version: 1,
-    isArchived: false,
-    orgId,
-    itemCount: body.sections.reduce((total, section) => total + section.items.length, 0),
-    criticalCount: body.sections.reduce(
-      (total, section) => total + section.items.filter((item) => item.critical).length,
-      0,
-    ),
-    qrToken: randomToken(12),
-    createdBy: actor.id,
-    createdAt: now,
-    updatedAt: now,
-  })
-
-  for (const [sectionIndex, section] of body.sections.entries()) {
-    const sectionId = newId('sec')
-    await db.insert(templateSections).values({
-      id: sectionId,
-      templateId,
-      title: section.title,
-      description: section.description ?? null,
-      order: sectionIndex,
+  await db.transaction(async (tx) => {
+    await tx.insert(templates).values({
+      id: templateId,
+      name: body.name,
+      description: body.description ?? null,
+      category: body.category ?? null,
+      version: 1,
+      isArchived: false,
+      orgId,
+      itemCount: body.sections.reduce((total, section) => total + section.items.length, 0),
+      criticalCount: body.sections.reduce(
+        (total, section) => total + section.items.filter((item) => item.critical).length,
+        0,
+      ),
+      qrToken: randomToken(12),
+      createdBy: actor.id,
+      createdAt: now,
+      updatedAt: now,
     })
-    for (const [itemIndex, item] of section.items.entries()) {
-      await db.insert(templateItems).values({
-        id: item.id ?? newId('itm'),
-        sectionId,
-        prompt: item.prompt,
-        guidance: item.guidance ?? null,
-        type: item.type,
-        required: item.required,
-        allowNa: item.allowNa,
-        weight: item.weight,
-        critical: item.critical,
-        minPass: item.minPass ?? null,
-        maxValue: item.maxValue ?? null,
-        options: item.options ?? null,
-        passOptions: item.passOptions ?? null,
-        order: itemIndex,
+
+    for (const [sectionIndex, section] of body.sections.entries()) {
+      const sectionId = newId('sec')
+      await tx.insert(templateSections).values({
+        id: sectionId,
+        templateId,
+        title: section.title,
+        description: section.description ?? null,
+        order: sectionIndex,
       })
+      for (const [itemIndex, item] of section.items.entries()) {
+        await tx.insert(templateItems).values({
+          // Always mint a fresh server-side PK so a caller cannot collide with
+          // or probe another tenant's template item IDs.
+          id: newId('itm'),
+          sectionId,
+          prompt: item.prompt,
+          guidance: item.guidance ?? null,
+          type: item.type,
+          required: item.required,
+          allowNa: item.allowNa,
+          weight: item.weight,
+          critical: item.critical,
+          minPass: item.minPass ?? null,
+          maxValue: item.maxValue ?? null,
+          options: item.options ?? null,
+          passOptions: item.passOptions ?? null,
+          order: itemIndex,
+        })
+      }
     }
-  }
+  })
 
   record({
     userId: actor.id,
@@ -388,22 +392,6 @@ routes.post('/:id/duplicate', requirePermission('template:manage'), async (c) =>
 
   const copyId = newId('tpl')
   const now = new Date()
-  await db.insert(templates).values({
-    id: copyId,
-    name: `${source.name} (copy)`,
-    description: source.description,
-    category: source.category,
-    version: 1,
-    isArchived: false,
-    orgId,
-    itemCount: source.itemCount,
-    criticalCount: source.criticalCount,
-    qrToken: randomToken(12),
-    createdBy: actor.id,
-    createdAt: now,
-    updatedAt: now,
-  })
-
   const sections = await db
     .select()
     .from(templateSections)
@@ -416,36 +404,52 @@ routes.post('/:id/duplicate', requirePermission('template:manage'), async (c) =>
         .where(inArray(templateItems.sectionId, sections.map((section) => section.id)))
     : []
 
-  const idMap = new Map<string, string>()
-  for (const section of sections) {
-    const sectionId = newId('sec')
-    idMap.set(section.id, sectionId)
-    await db.insert(templateSections).values({
-      id: sectionId,
-      templateId: copyId,
-      title: section.title,
-      description: section.description,
-      order: section.order,
+  await db.transaction(async (tx) => {
+    await tx.insert(templates).values({
+      id: copyId,
+      name: `${source.name} (copy)`,
+      description: source.description,
+      category: source.category,
+      version: 1,
+      isArchived: false,
+      orgId,
+      itemCount: source.itemCount,
+      criticalCount: source.criticalCount,
+      qrToken: randomToken(12),
+      createdBy: actor.id,
+      createdAt: now,
+      updatedAt: now,
     })
-    for (const item of items.filter((candidate) => candidate.sectionId === section.id)) {
-      await db.insert(templateItems).values({
-        id: newId('itm'),
-        sectionId,
-        prompt: item.prompt,
-        guidance: item.guidance,
-        type: item.type,
-        required: item.required,
-        allowNa: item.allowNa,
-        weight: item.weight,
-        critical: item.critical,
-        minPass: item.minPass,
-        maxValue: item.maxValue,
-        options: item.options,
-        passOptions: item.passOptions,
-        order: item.order,
+
+    for (const section of sections) {
+      const sectionId = newId('sec')
+      await tx.insert(templateSections).values({
+        id: sectionId,
+        templateId: copyId,
+        title: section.title,
+        description: section.description,
+        order: section.order,
       })
+      for (const item of items.filter((candidate) => candidate.sectionId === section.id)) {
+        await tx.insert(templateItems).values({
+          id: newId('itm'),
+          sectionId,
+          prompt: item.prompt,
+          guidance: item.guidance,
+          type: item.type,
+          required: item.required,
+          allowNa: item.allowNa,
+          weight: item.weight,
+          critical: item.critical,
+          minPass: item.minPass,
+          maxValue: item.maxValue,
+          options: item.options,
+          passOptions: item.passOptions,
+          order: item.order,
+        })
+      }
     }
-  }
+  })
 
   record({
     userId: actor.id,

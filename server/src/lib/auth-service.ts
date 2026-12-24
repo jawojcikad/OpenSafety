@@ -158,15 +158,34 @@ export async function rotateSession(
 }
 
 export async function destroySession(c: Context<AppEnv>): Promise<void> {
+  const now = new Date()
   const refreshToken = getCookie(c, REFRESH_COOKIE)
   if (refreshToken) {
     await db
       .update(sessions)
-      .set({ revokedAt: new Date() })
+      .set({ revokedAt: now })
       .where(eq(sessions.refreshHash, sha256(refreshToken)))
+  }
+  const accessToken = getCookie(c, ACCESS_COOKIE)
+  const claims = accessToken ? verifyJwt(accessToken, env.jwtSecret) : null
+  if (claims?.jti) {
+    await db
+      .update(sessions)
+      .set({ revokedAt: now })
+      .where(and(eq(sessions.id, claims.jti), eq(sessions.userId, claims.sub), isNull(sessions.revokedAt)))
   }
   deleteCookie(c, ACCESS_COOKIE, { path: '/' })
   deleteCookie(c, REFRESH_COOKIE, { path: '/api/auth' })
+}
+
+/** Revokes active sessions for a user (optionally scoped to one instance). */
+export async function revokeUserSessions(userId: string, orgId?: string): Promise<void> {
+  const conditions = [eq(sessions.userId, userId), isNull(sessions.revokedAt)]
+  if (orgId) conditions.push(eq(sessions.orgId, orgId))
+  await db
+    .update(sessions)
+    .set({ revokedAt: new Date() })
+    .where(and(...conditions))
 }
 
 /** Housekeeping: drop sessions that expired more than a day ago. */

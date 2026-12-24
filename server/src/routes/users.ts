@@ -5,6 +5,7 @@ import { db } from '../db/client'
 import { containsInsensitive } from '../db/dialect'
 import { ORG_MEMBERSHIP_ROLES, memberships, users, type MembershipRole, type Role } from '../db/schema'
 import { hashPassword, passwordProblems } from '../lib/password'
+import { revokeUserSessions } from '../lib/auth-service'
 import { badRequest, conflict, forbidden, notFound, validate } from '../lib/errors'
 import { record } from '../lib/audit'
 import { hueFromString, newId } from '../lib/ids'
@@ -247,6 +248,13 @@ routes.patch('/:id', requirePermission('member:manage'), async (c) => {
   }
   if (Object.keys(membershipPatch).length > 0) {
     await db.update(memberships).set(membershipPatch).where(eq(memberships.id, target.membership.id))
+  }
+
+  // Drop active sessions immediately on password reset or deactivation.
+  if (body.password !== undefined || (canEditIdentity && body.isActive === false)) {
+    await revokeUserSessions(id)
+  } else if (body.isActive === false) {
+    await revokeUserSessions(id, orgId)
   }
 
   const [updatedMembership] = await db

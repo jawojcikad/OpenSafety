@@ -214,5 +214,5 @@ export const queueRetentionSweep = (): Promise<string> =>
     dedupeKey: `retention:${new Date().toISOString().slice(0, 13)}`,
   })
 
-export const queuePurgeOrg = (orgId: string): Promise<string> =>
-  enqueueJob({ kind: 'org.purge', orgId, payload: {}, priority: 1, maxAttempts: 1 })
+export const queuePurgeOrg = (orgId: string, runAt?: Date): Promise<string> =>
+  enqueueJob({ kind: 'org.purge', orgId, payload: {}, priority: 1, maxAttempts: 1, runAt })

@@ -28,6 +28,7 @@ const bootstrapSchema = loginSchema.extend({
 })
 
 const loginLimiter = rateLimit({ scope: 'auth:login', windowMs: 60_000, max: 12 })
+const refreshLimiter = rateLimit({ scope: 'auth:refresh', windowMs: 60_000, max: 30 })
 
 /** Lets the login screen know whether the instance still needs its first admin. */
 auth.get('/status', async (c) => {
@@ -42,11 +43,6 @@ auth.get('/status', async (c) => {
 auth.post('/bootstrap', loginLimiter, async (c) => {
   const body = validate(bootstrapSchema, await c.req.json())
 
-  const [row] = await db.select({ value: count() }).from(users)
-  if ((row?.value ?? 0) > 0) {
-    throw conflict('This instance is already set up — sign in instead')
-  }
-
   const problems = passwordProblems(body.password)
   if (problems.length > 0) {
     throw badRequest(`Password needs ${problems.join(', ')}`)
@@ -54,12 +50,14 @@ auth.post('/bootstrap', loginLimiter, async (c) => {
 
   // The first account owns the default instance and administers it.
   const org = await ensureDefaultOrg()
+  const passwordHash = await hashPassword(body.password)
+  const now = new Date()
 
   const user = {
     id: newId('usr'),
     email: body.email,
     name: body.name,
-    passwordHash: await hashPassword(body.password),
+    passwordHash,
     role: 'admin' as const,
     jobTitle: 'Administrator',
     phone: null,
@@ -73,10 +71,19 @@ auth.post('/bootstrap', loginLimiter, async (c) => {
     failedLogins: 0,
     lockedUntil: null,
     lastLoginIp: requestMeta(c).ip,
-    lastLoginAt: new Date(),
-    createdAt: new Date(),
+    lastLoginAt: now,
+    createdAt: now,
   }
-  await db.insert(users).values(user)
+
+  // Re-check inside a transaction so concurrent bootstrap requests cannot race
+  // to create two platform-admin accounts on a fresh deployment.
+  await db.transaction(async (tx) => {
+    const [existing] = await tx.select({ value: count() }).from(users)
+    if ((existing?.value ?? 0) > 0) {
+      throw conflict('This instance is already set up — sign in instead')
+    }
+    await tx.insert(users).values(user)
+  })
   await upsertMembership({ orgId: org.id, userId: user.id, role: 'admin', status: 'active' })
 
   await issueSession(c, user, { ...requestMeta(c), orgId: org.id, mfaVerified: false })
@@ -170,7 +177,7 @@ auth.post('/login', loginLimiter, async (c) => {
 })
 
 /** Silent refresh — rotates both cookies. Called by the web client on 401. */
-auth.post('/refresh', async (c) => {
+auth.post('/refresh', refreshLimiter, async (c) => {
   const ok = await rotateSession(c, requestMeta(c))
   if (!ok) throw unauthorized('Session expired, please sign in again')
   return c.json({ ok: true })

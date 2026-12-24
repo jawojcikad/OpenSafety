@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError } from '../lib/api'
 import { queryKeys } from '../lib/query'
 import { useSession } from '../lib/session'
+import { withTenantQuery } from '../lib/tenant'
 import { useI18n } from '../lib/i18n'
 import { flatten, type AnswerDraft } from '../lib/checklist'
 import {
@@ -46,7 +47,10 @@ export default function InspectionReportPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
-  const { canVerify } = useSession()
+  const { canVerify, hasPermission } = useSession()
+  const canCreate = hasPermission('inspection:create')
+  const canRun = hasPermission('inspection:run')
+  const canManage = hasPermission('inspection:manage')
   const { t } = useI18n()
   const [notesOpen, setNotesOpen] = useState(false)
   const [notes, setNotes] = useState('')
@@ -154,18 +158,20 @@ export default function InspectionReportPage() {
               <Button variant="ghost" onClick={() => window.print()}>
                 {t('common.print')}
               </Button>
-              <a href={`/api/inspections/${inspection.id}/export.csv`} download>
+              <a href={withTenantQuery(`/api/inspections/${inspection.id}/export.csv`)} download>
                 <Button variant="ghost">{t('report.exportCsv')}</Button>
               </a>
-              <Button variant="secondary" loading={repeat.isPending} onClick={() => repeat.mutate()}>
-                {t('report.reInspect')}
-              </Button>
-              {inspection.status === 'submitted' ? (
+              {canCreate ? (
+                <Button variant="secondary" loading={repeat.isPending} onClick={() => repeat.mutate()}>
+                  {t('report.reInspect')}
+                </Button>
+              ) : null}
+              {inspection.status === 'submitted' && canManage ? (
                 <Button variant="primary" onClick={() => setCloseOpen(true)}>
                   {t('report.closeInspection')}
                 </Button>
               ) : null}
-              {inspection.status === 'in_progress' || inspection.status === 'draft' ? (
+              {(inspection.status === 'in_progress' || inspection.status === 'draft') && canRun ? (
                 <Button variant="primary" onClick={() => navigate(`/inspections/${inspection.id}/run`)}>
                   {t('report.continue')}
                 </Button>
@@ -409,7 +415,7 @@ export default function InspectionReportPage() {
         <CardHeader
           title={t('report.summaryTitle')}
           action={
-            inspection.status !== 'closed' ? (
+            inspection.status !== 'closed' && canRun ? (
               <Button
                 size="sm"
                 variant="ghost"

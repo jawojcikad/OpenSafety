@@ -14,6 +14,7 @@ import {
   webhooks,
 } from '../db/schema'
 import { badRequest, conflict, notFound, validate } from '../lib/errors'
+import { revokeUserSessions } from '../lib/auth-service'
 import { recordSync, verifyChain } from '../lib/audit'
 import { newId, randomToken } from '../lib/ids'
 import {
@@ -39,7 +40,7 @@ routes.use('*', requireAuth)
  * The instance the caller is currently working in
  * ================================================================== */
 
-routes.get('/current', (c) => {
+routes.get('/current', requirePermission('org:read'), (c) => {
   const org = c.get('org')
   const user = c.get('user')
   return c.json({
@@ -69,6 +70,26 @@ routes.get('/current', (c) => {
 /** Every instance the caller belongs to — powers the instance switcher. */
 routes.get('/mine', async (c) => {
   const user = c.get('user')
+  const currentOrg = c.get('org')
+  // An org-scoped API token must not enumerate other instances its owner belongs to.
+  if (c.get('tokenAuth')) {
+    return c.json({
+      instances: [
+        {
+          membershipId: user.membershipId,
+          id: currentOrg.id,
+          name: currentOrg.name,
+          slug: currentOrg.slug,
+          plan: currentOrg.plan,
+          status: currentOrg.status,
+          role: user.role,
+          isCustomRole: false,
+          host: canonicalHost(currentOrg.slug),
+        },
+      ],
+      current: currentOrg.id,
+    })
+  }
   const rows = await listMemberships(user.id)
   return c.json({
     instances: rows.map((row) => ({
@@ -82,7 +103,7 @@ routes.get('/mine', async (c) => {
       isCustomRole: row.isCustomRole,
       host: canonicalHost(row.orgSlug),
     })),
-    current: c.get('org').id,
+    current: currentOrg.id,
   })
 })
 
@@ -99,12 +120,27 @@ const settingsSchema = z.object({
   scheduleTimezone: z.string().min(1).max(64).optional(),
 })
 
+const httpUrlSchema = z
+  .string()
+  .url()
+  .refine(
+    (value) => {
+      try {
+        const protocol = new URL(value).protocol
+        return protocol === 'https:' || protocol === 'http:'
+      } catch {
+        return false
+      }
+    },
+    { message: 'Support URL must use http:// or https://' },
+  )
+
 const brandingSchema = z.object({
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
   logoUploadId: z.string().nullish(),
   emailSenderName: z.string().max(80).nullish(),
-  supportUrl: z.string().url().nullish(),
+  supportUrl: httpUrlSchema.nullish(),
 })
 
 routes.patch('/current', requirePermission('org:manage'), async (c) => {
@@ -127,7 +163,17 @@ routes.patch('/current', requirePermission('org:manage'), async (c) => {
   if (body.defaultTimezone !== undefined) patch.defaultTimezone = body.defaultTimezone
   if (body.dataRegion !== undefined) patch.dataRegion = body.dataRegion
   if (body.settings) patch.settings = { ...org.settings, ...body.settings }
-  if (body.branding) patch.branding = { ...org.branding, ...body.branding }
+  if (body.branding) {
+    if (body.branding.logoUploadId) {
+      const [logo] = await db
+        .select({ id: uploads.id })
+        .from(uploads)
+        .where(and(eq(uploads.id, body.branding.logoUploadId), eq(uploads.orgId, org.id)))
+        .limit(1)
+      if (!logo) throw notFound('Logo upload not found in this instance')
+    }
+    patch.branding = { ...org.branding, ...body.branding }
+  }
 
   await db.update(organizations).set(patch).where(eq(organizations.id, org.id))
   const updated = await requireOrgById(org.id)
@@ -155,7 +201,7 @@ routes.patch('/current', requirePermission('org:manage'), async (c) => {
  * Usage & entitlements
  * ================================================================== */
 
-routes.get('/current/usage', async (c) => {
+routes.get('/current/usage', requirePermission('org:read'), async (c) => {
   const org = c.get('org')
   const monthStart = new Date()
   monthStart.setDate(1)
@@ -383,6 +429,10 @@ routes.patch('/current/members/:userId', requirePermission('member:manage'), asy
     })
     .where(eq(memberships.id, row.id))
 
+  if (body.status === 'disabled') {
+    await revokeUserSessions(targetUserId, org.id)
+  }
+
   await recordSync({
     userId: actor.id,
     actorName: actor.name,
@@ -435,12 +485,16 @@ routes.post('/current/roles', requirePermission('role:manage'), async (c) => {
   )
 
   const requested = sanitisePermissions(body.permissions)
+  const isOrgAdmin =
+    actor.isPlatformAdmin || actor.permissions.includes('*') || actor.permissions.includes('org:manage')
+  const held = new Set(actor.permissions)
   const disallowed = requested.filter(
     (permission) =>
-      RESERVED_PERMISSIONS.includes(permission) && !actor.isPlatformAdmin && !canGrant(actor.permissions, permission),
+      (RESERVED_PERMISSIONS.includes(permission) && !actor.isPlatformAdmin && !canGrant(actor.permissions, permission)) ||
+      (!isOrgAdmin && !held.has(permission)),
   )
   if (disallowed.length > 0) {
-    throw badRequest(`Reserved permissions cannot be granted to a custom role: ${disallowed.join(', ')}`)
+    throw badRequest(`Permissions cannot be granted to this custom role: ${disallowed.join(', ')}`)
   }
   const permissions = requested
   const slug = normaliseSlug(body.name)
@@ -492,12 +546,16 @@ routes.patch('/current/roles/:id', requirePermission('role:manage'), async (c) =
   let nextPermissions = row.permissions
   if (body.permissions) {
     const requested = sanitisePermissions(body.permissions)
+    const isOrgAdmin =
+      actor.isPlatformAdmin || actor.permissions.includes('*') || actor.permissions.includes('org:manage')
+    const held = new Set(actor.permissions)
     const disallowed = requested.filter(
       (permission) =>
-        RESERVED_PERMISSIONS.includes(permission) && !actor.isPlatformAdmin && !canGrant(actor.permissions, permission),
+        (RESERVED_PERMISSIONS.includes(permission) && !actor.isPlatformAdmin && !canGrant(actor.permissions, permission)) ||
+        (!isOrgAdmin && !held.has(permission)),
     )
     if (disallowed.length > 0) {
-      throw badRequest(`Reserved permissions cannot be granted to a custom role: ${disallowed.join(', ')}`)
+      throw badRequest(`Permissions cannot be granted to this custom role: ${disallowed.join(', ')}`)
     }
     nextPermissions = requested
   }

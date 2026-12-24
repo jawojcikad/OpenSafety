@@ -46,7 +46,7 @@ const createSchema = z.object({
   title: z.string().trim().min(3, 'Describe the issue').max(200),
   description: z.string().trim().max(4000).nullish(),
   severity: z.enum(SEVERITIES).default('medium'),
-  status: z.enum(ISSUE_STATUSES).default('open'),
+  status: z.enum(['open', 'in_progress', 'blocked']).default('open'),
   category: z.string().trim().max(80).nullish(),
   siteId: z.string().min(1),
   inspectionId: z.string().nullish(),
@@ -442,6 +442,7 @@ routes.patch('/:id', requirePermission('issue:create'), async (c) => {
   if (!existing) throw notFound('Issue not found')
 
   const canManageAll = actor.permissions.includes('*') || actor.permissions.includes('issue:manage')
+  const canVerify = actor.permissions.includes('*') || actor.permissions.includes('issue:verify')
   const isOwner = existing.createdBy === actor.id
   const isAssignee = existing.assigneeId === actor.id
   if (!canManageAll && !isOwner && !isAssignee) {
@@ -474,6 +475,15 @@ routes.patch('/:id', requirePermission('issue:create'), async (c) => {
     if (existing.status === 'closed' && body.status !== 'open') {
       throw conflict('A closed action can only be re-opened')
     }
+    if (body.status === 'closed') {
+      const requireVerification = c.get('org').settings.requireVerification !== false
+      if (requireVerification ? !canVerify : !canVerify && !canManageAll) {
+        throw forbidden('Only a verifier can close this corrective action')
+      }
+    }
+    if (body.status === 'not_required' && !canManageAll && !canVerify) {
+      throw forbidden('Only a manager or verifier can mark an action not required')
+    }
     patch.status = body.status
     if (body.status === 'resolved') {
       patch.resolvedAt = now
@@ -484,7 +494,7 @@ routes.patch('/:id', requirePermission('issue:create'), async (c) => {
     }
     if (body.status === 'closed') {
       patch.closedAt = now
-      // Closing without a prior verification is allowed, but recorded.
+      // Closing without a prior verification is allowed for verifiers, and recorded.
       if (!existing.verifiedAt) patch.verifiedBy = actor.id
     }
     if (body.status === 'open') {

@@ -206,26 +206,47 @@ async function deliverWebhook(job: JobRow): Promise<Record<string, unknown>> {
     return { skipped: 'endpoint refused by the SSRF guard' }
   }
 
-  const response = await fetch(hook.url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'User-Agent': 'OpenSafety-Webhook/1.0',
-      'X-OpenSafety-Event': delivery.event,
-      'X-OpenSafety-Delivery': delivery.id,
-      'X-OpenSafety-Timestamp': String(timestamp),
-      'X-OpenSafety-Signature': `sha256=${signature}`,
-    },
-    body,
-    // Do not follow 3xx redirects: a public host redirecting to 169.254.169.254
-    // would bypass the SSRF check above.
-    redirect: 'error',
-    signal: AbortSignal.timeout(10_000),
-  })
+  const backoff = hook.backoffSeconds ?? [30, 120, 600, 3600]
+  const attempts = delivery.attempts + 1
+
+  let response: Response
+  try {
+    response = await fetch(hook.url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'OpenSafety-Webhook/1.0',
+        'X-OpenSafety-Event': delivery.event,
+        'X-OpenSafety-Delivery': delivery.id,
+        'X-OpenSafety-Timestamp': String(timestamp),
+        'X-OpenSafety-Signature': `sha256=${signature}`,
+      },
+      body,
+      // Do not follow 3xx redirects: a public host redirecting to 169.254.169.254
+      // would bypass the SSRF check above.
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'network error'
+    await db
+      .update(webhookDeliveries)
+      .set({
+        status: attempts >= backoff.length + 1 ? 'dead' : 'pending',
+        attempts,
+        responseStatus: null,
+        responseBody: message.slice(0, 2000),
+        nextAttemptAt: attempts >= backoff.length + 1 ? null : new Date(Date.now() + (backoff[attempts - 1] ?? 3600) * 1000),
+      })
+      .where(eq(webhookDeliveries.id, deliveryId))
+    await db
+      .update(webhooks)
+      .set({ lastDeliveryAt: new Date(), lastStatus: 0 })
+      .where(eq(webhooks.id, webhookId))
+    throw error
+  }
 
   const responseBody = (await response.text().catch(() => '')).slice(0, 2000)
-  const attempts = delivery.attempts + 1
-  const backoff = hook.backoffSeconds ?? [30, 120, 600, 3600]
   const success = response.ok
 
   await db
@@ -318,17 +339,18 @@ function nextOccurrence(schedule: typeof schedules.$inferSelect, from: Date): Da
 async function materialiseSchedules(job: JobRow): Promise<Record<string, unknown>> {
   const now = new Date()
   const due = await db
-    .select()
+    .select({ schedule: schedules })
     .from(schedules)
+    .innerJoin(organizations, eq(schedules.orgId, organizations.id))
     .where(
       and(
         eq(schedules.active, true),
-        or(isNotNull(schedules.active), eq(schedules.active, true)),
+        eq(organizations.status, 'active'),
         job.orgId ? eq(schedules.orgId, job.orgId) : undefined,
       ),
     )
 
-  const ready = due.filter((schedule) => schedule.nextRunAt.getTime() <= now.getTime())
+  const ready = due.map((row) => row.schedule).filter((schedule) => schedule.nextRunAt.getTime() <= now.getTime())
   const created: string[] = []
 
   for (const schedule of ready) {
@@ -447,9 +469,12 @@ async function purgeOrg(job: JobRow): Promise<Record<string, unknown>> {
   const orgId = job.orgId!
   const [org] = await db.select().from(organizations).where(eq(organizations.id, orgId)).limit(1)
   if (!org) return { skipped: 'instance missing' }
+  if (org.status !== 'purging' || !org.purgeScheduledAt) {
+    return { skipped: 'purge cancelled or instance not purging', status: org.status }
+  }
 
   const purgeAt = org.purgeScheduledAt
-  if (purgeAt && purgeAt.getTime() > Date.now()) {
+  if (purgeAt.getTime() > Date.now()) {
     return { deferred: true, purgeAt: purgeAt.toISOString() }
   }
 

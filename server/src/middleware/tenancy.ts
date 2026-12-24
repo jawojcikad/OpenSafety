@@ -1,8 +1,8 @@
 import { createMiddleware } from 'hono/factory'
 import { getCookie } from 'hono/cookie'
-import { and, eq } from 'drizzle-orm'
+import { and, eq, gt, isNull } from 'drizzle-orm'
 import { db } from '../db/client'
-import { users } from '../db/schema'
+import { sessions, users } from '../db/schema'
 import { env } from '../env'
 import { ApiError, forbidden, unauthorized } from '../lib/errors'
 import { verifyJwt } from '../lib/jwt'
@@ -106,6 +106,24 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const claims = verifyJwt(token, env.jwtSecret)
   if (!claims) throw unauthorized('Session expired')
 
+  // Enforce immediate session revocation (logout, MFA recovery, password reset,
+  // offboarding) rather than waiting up to 30 minutes for the access JWT to expire.
+  if (claims.jti) {
+    const [activeSession] = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.id, claims.jti),
+          eq(sessions.userId, claims.sub),
+          isNull(sessions.revokedAt),
+          gt(sessions.expiresAt, new Date()),
+        ),
+      )
+      .limit(1)
+    if (!activeSession) throw unauthorized('Session has been revoked')
+  }
+
   const [user] = await db
     .select()
     .from(users)
@@ -113,9 +131,15 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
     .limit(1)
   if (!user) throw unauthorized('Account is no longer active')
 
-  // EventSource cannot set custom headers, so `/api/events?org=<slug>` is also accepted.
+  // Browser primitives (`EventSource`, `<img>`, `<a download>`) cannot attach
+  // custom headers, so read-only SSE, file, and CSV export GETs also accept `?org=<slug>`.
+  const allowQueryOrg =
+    c.req.method === 'GET' &&
+    (c.req.path === '/api/events' ||
+      c.req.path.startsWith('/api/files/') ||
+      c.req.path.endsWith('/export.csv'))
   const explicitOrg =
-    c.req.header(TENANT_HEADER) ?? (c.req.path === '/api/events' ? c.req.query('org') : undefined)
+    c.req.header(TENANT_HEADER) ?? (allowQueryOrg ? c.req.query('org') : undefined)
 
   const resolution = await resolveTenant(
     user.id,
@@ -170,6 +194,7 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   c.set('user', principal)
   c.set('org', resolution.org)
   c.set('orgSource', source)
+  c.set('mfaVerified', claims.mfa !== false)
 
   // Platform operators keep full access so they can inspect any instance,
   // including suspended ones, from the control plane.

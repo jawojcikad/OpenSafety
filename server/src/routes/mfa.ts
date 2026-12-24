@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { and, count, eq, isNull } from 'drizzle-orm'
 import { db } from '../db/client'
 import { mfaFactors, sessions, users } from '../db/schema'
-import { badRequest, notFound, tooMany, unauthorized, validate } from '../lib/errors'
+import { ApiError, badRequest, notFound, tooMany, unauthorized, validate } from '../lib/errors'
+import { hasEnabledFactor, mfaRequiredFor } from '../lib/mfa'
 import { recordSync } from '../lib/audit'
 import {
   generateRecoveryCodes,
@@ -90,6 +91,20 @@ routes.get('/factors', requireAuth, async (c) => {
 
 routes.post('/setup', requireAuth, async (c) => {
   const user = c.get('user')
+  const org = c.get('org')
+
+  // On an MFA-enforced instance, a half-authenticated session (`mfa: false`)
+  // may only enrol a *first* factor. Once an enabled factor exists, allowing
+  // setup from an unverified session would let a password-only attacker enrol
+  // their own authenticator and bypass the victim's second factor.
+  if (mfaRequiredFor(org) && c.get('mfaVerified') === false && (await hasEnabledFactor(user.id))) {
+    throw new ApiError(
+      403,
+      'Complete multi-factor authentication with an existing authenticator before adding another',
+      'mfa_required',
+    )
+  }
+
   const body = validate(
     z.object({ label: z.string().trim().min(1).max(60).optional() }),
     await c.req.json().catch(() => ({})),
@@ -145,6 +160,15 @@ const verifySchema = z.object({
 routes.post('/verify', challengeLimiter, requireAuth, async (c) => {
   const actor = c.get('user')
   const org = c.get('org')
+
+  if (mfaRequiredFor(org) && c.get('mfaVerified') === false && (await hasEnabledFactor(actor.id))) {
+    throw new ApiError(
+      403,
+      'Complete multi-factor authentication with an existing authenticator first',
+      'mfa_required',
+    )
+  }
+
   const body = validate(verifySchema, await c.req.json())
 
   const [factor] = await db
@@ -286,6 +310,15 @@ routes.post('/challenge', challengeLimiter, requireAuth, async (c) => {
 routes.post('/disable', challengeLimiter, requireAuth, async (c) => {
   const actor = c.get('user')
   const org = c.get('org')
+
+  if (mfaRequiredFor(org) && c.get('mfaVerified') === false) {
+    throw new ApiError(
+      403,
+      'Complete multi-factor authentication before removing an authenticator',
+      'mfa_required',
+    )
+  }
+
   const body = validate(verifySchema, await c.req.json())
 
   const [factor] = await db

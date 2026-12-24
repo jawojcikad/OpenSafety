@@ -260,7 +260,7 @@ function publicOrigin(c: Context<AppEnv>): string {
   return new URL(c.req.url).origin
 }
 
-routes.get('/config', requireAuth, async (c) => {
+routes.get('/config', requireAuth, requirePermission('sso:manage'), async (c) => {
   const org = c.get('org')
   return c.json(publicConfig(await connectionFor(org.id), publicOrigin(c)))
 })
@@ -354,6 +354,7 @@ routes.delete('/config', requireAuth, requirePermission('sso:manage'), async (c)
 
 routes.get('/login', async (c) => {
   const org = await publicOrg(c)
+  if (org.status !== 'active') throw forbidden(`This instance is ${org.status}`)
   if (!org.features.sso) throw forbidden('Single sign-on is not enabled on this instance plan')
   const connection = await connectionFor(org.id)
   if (!connection || !connection.enabled) throw badRequest('Single sign-on is not enabled for this instance')
@@ -399,6 +400,7 @@ routes.get('/callback', async (c) => {
 
   const org = await findOrgById(handoff.orgId)
   if (!org) throw notFound('Instance not found')
+  if (org.status !== 'active') throw forbidden(`This instance is ${org.status}`)
   const connection = await connectionFor(org.id)
   if (!connection || !connection.enabled) throw badRequest('Single sign-on is not enabled for this instance')
 

@@ -71,3 +71,13 @@ export function subscribeTenant(listener: () => void): () => void {
 export function forgetTenant(): void {
   setTenantSlug(null)
 }
+
+/**
+ * Appends `?org=<slug>` to relative URLs used by native browser elements
+ * (`<img>`, `<a download>`) that cannot attach the `X-Org-Slug` header.
+ */
+export function withTenantQuery(path: string): string {
+  if (!activeSlug) return path
+  const separator = path.includes('?') ? '&' : '?'
+  return `${path}${separator}org=${encodeURIComponent(activeSlug)}`
+}

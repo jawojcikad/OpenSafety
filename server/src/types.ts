@@ -28,5 +28,7 @@ export type AppEnv = {
     requestId: string
     /** Set when the caller authenticated with an API token, not a session. */
     tokenAuth?: boolean
+    /** Whether the current session has satisfied MFA (true for verified sessions and API tokens). */
+    mfaVerified?: boolean
   }
 }

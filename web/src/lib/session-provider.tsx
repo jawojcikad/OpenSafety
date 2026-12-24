@@ -61,6 +61,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       canManageTemplates: permissions.manageTemplates,
       canManageSites: permissions.manageSites,
       canVerify: permissions.verifyActions,
+      hasPermission: (permission: string) => {
+        const granted = user?.permissions
+        if (granted && granted.length > 0) {
+          return granted.includes('*') || granted.includes(permission)
+        }
+        return user?.role === 'admin'
+      },
       login: async (email: string, password: string): Promise<LoginResult> => {
         // Drop any stale tenant selection from a previous user before signing in.
         forgetTenant()

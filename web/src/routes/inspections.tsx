@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, ApiError, qs } from '../lib/api'
 import { queryKeys } from '../lib/query'
 import { useSession } from '../lib/session'
+import { withTenantQuery } from '../lib/tenant'
 import { useI18n } from '../lib/i18n'
 import { useLiveEvents } from '../lib/live'
 import {
@@ -55,7 +56,9 @@ export default function InspectionsPage() {
   const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
-  const { user } = useSession()
+  const { user, hasPermission } = useSession()
+  const canCreate = hasPermission('inspection:create')
+  const canManage = hasPermission('inspection:manage')
   const { t } = useI18n()
 
   const [search, setSearch] = useState(params.get('q') ?? '')
@@ -185,9 +188,11 @@ export default function InspectionsPage() {
                 {t('common.clearFilters')}
               </Button>
             ) : null}
-            <Button variant="primary" onClick={() => setNewOpen(true)}>
-              {t('inspections.new')}
-            </Button>
+            {canCreate ? (
+              <Button variant="primary" onClick={() => setNewOpen(true)}>
+                {t('inspections.new')}
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -285,11 +290,11 @@ export default function InspectionsPage() {
             action={
               hasFilters ? (
                 <Button onClick={() => setParams(new URLSearchParams(), { replace: true })}>{t('common.clearFilters')}</Button>
-              ) : (
+              ) : canCreate ? (
                 <Button variant="primary" onClick={() => setNewOpen(true)}>
                   {t('inspections.new')}
                 </Button>
-              )
+              ) : null
             }
           />
         </Card>
@@ -365,10 +370,12 @@ export default function InspectionsPage() {
                     </td>
                     <td className="px-4 py-3 text-end align-top">
                       <div className="flex items-center justify-end gap-1">
-                        <Button size="sm" variant="ghost" onClick={() => duplicate.mutate(inspection.id)}>
-                          {t('inspections.repeat')}
-                        </Button>
-                        {inspection.status === 'submitted' ? (
+                        {canCreate ? (
+                          <Button size="sm" variant="ghost" onClick={() => duplicate.mutate(inspection.id)}>
+                            {t('inspections.repeat')}
+                          </Button>
+                        ) : null}
+                        {inspection.status === 'submitted' && canManage ? (
                           <Button
                             size="sm"
                             variant="ghost"
@@ -378,7 +385,7 @@ export default function InspectionsPage() {
                             {t('inspections.close')}
                           </Button>
                         ) : null}
-                        <a href={`/api/inspections/${inspection.id}/export.csv`} download>
+                        <a href={withTenantQuery(`/api/inspections/${inspection.id}/export.csv`)} download>
                           <Button size="sm" variant="ghost">
                             {t('inspections.csv')}
                           </Button>
@@ -430,9 +437,11 @@ export default function InspectionsPage() {
                         {t(running ? 'inspections.continue' : 'inspections.openReport')}
                       </Button>
                     </Link>
-                    <Button size="sm" variant="ghost" onClick={() => duplicate.mutate(inspection.id)}>
-                      {t('inspections.repeat')}
-                    </Button>
+                    {canCreate ? (
+                      <Button size="sm" variant="ghost" onClick={() => duplicate.mutate(inspection.id)}>
+                        {t('inspections.repeat')}
+                      </Button>
+                    ) : null}
                   </div>
                 </li>
               )
@@ -494,7 +503,8 @@ function NewInspectionModal({
 }) {
   const toast = useToast()
   const queryClient = useQueryClient()
-  const { user } = useSession()
+  const { user, hasPermission } = useSession()
+  const canAssign = hasPermission('inspection:manage')
   const { t } = useI18n()
 
   const [siteId, setSiteId] = useState('')
@@ -506,7 +516,7 @@ function NewInspectionModal({
   const { data: users } = useQuery({
     queryKey: queryKeys.users(),
     queryFn: () => api.get<{ users: User[] }>('/api/users'),
-    enabled: user?.role !== 'inspector',
+    enabled: canAssign,
   })
 
   useEffect(() => {
@@ -601,7 +611,7 @@ function NewInspectionModal({
           </Select>
         </Field>
 
-        {user && user.role !== 'inspector' ? (
+        {canAssign ? (
           <Field label={t('inspections.start.assignee')} hint={t('inspections.start.assigneeHint')}>
             <Select value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}>
               <option value="">{t('inspections.start.nobody')}</option>

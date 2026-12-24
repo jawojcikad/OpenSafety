@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { uploadPhoto } from '../lib/api'
+import { withTenantQuery } from '../lib/tenant'
 import { formatBytes } from '../lib/format'
 import { Button, cn, useToast } from './ui'
 import { useI18n } from '../lib/i18n'
@@ -86,7 +87,7 @@ export function PhotoUploader({
         {photoIds.map((id) => (
           <div key={id} className="group relative">
             <img
-              src={`/api/files/${id}`}
+              src={withTenantQuery(`/api/files/${id}`)}
               alt={t('photos.evidence')}
               loading="lazy"
               className="size-16 rounded-lg border border-edge object-cover"
@@ -163,7 +164,7 @@ export function PhotoGallery({ photoIds, size = 'md' }: { photoIds: string[]; si
             className="overflow-hidden rounded-lg border border-edge transition-opacity hover:opacity-80"
           >
             <img
-              src={`/api/files/${id}`}
+              src={withTenantQuery(`/api/files/${id}`)}
               alt={t('photos.evidence')}
               loading="lazy"
               className={size === 'sm' ? 'size-12 object-cover' : 'size-20 object-cover'}
@@ -177,7 +178,7 @@ export function PhotoGallery({ photoIds, size = 'md' }: { photoIds: string[]; si
           className="fixed inset-0 z-100 flex items-center justify-center bg-canvas/90 p-4 backdrop-blur"
           onClick={() => setPreview(null)}
         >
-          <img src={`/api/files/${preview}`} alt={t('photos.evidence')} className="max-h-full max-w-full rounded-xl" />
+          <img src={withTenantQuery(`/api/files/${preview}`)} alt={t('photos.evidence')} className="max-h-full max-w-full rounded-xl" />
         </div>
       ) : null}
     </>

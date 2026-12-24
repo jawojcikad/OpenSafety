@@ -79,7 +79,9 @@ function endOfDay(date: string): string | null {
 }
 
 function csvCell(value: string): string {
-  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+  // Neutralise spreadsheet formula injection (=, +, -, @, tab, CR) on client exports too.
+  const safe = /^[\t\r ]*[=+\-@\t\r]/.test(value) ? `'${value}` : value
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
 function downloadCsv(entries: AuditEntry[], filename: string) {

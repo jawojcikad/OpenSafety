@@ -1,6 +1,6 @@
 /** Mirrors the server serializers in server/src/lib/serialize.ts. */
 
-export type Role = 'admin' | 'manager' | 'inspector'
+export type Role = 'admin' | 'manager' | 'inspector' | 'viewer'
 export type ItemType = 'yesno' | 'rating' | 'choice' | 'number' | 'text' | 'date' | 'photo' | 'signature'
 export type InspectionStatus = 'draft' | 'in_progress' | 'submitted' | 'closed'
 export type Severity = 'low' | 'medium' | 'high' | 'critical'
@@ -28,6 +28,8 @@ export interface AuthUser {
    * and does not, so it is optional here.
    */
   isPlatformAdmin?: boolean
+  /** Fine-grained permissions resolved for the current instance membership. */
+  permissions?: string[]
 }
 
 export interface Permissions {

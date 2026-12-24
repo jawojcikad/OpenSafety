@@ -183,6 +183,7 @@ export const ROLE_KEY: Record<string, string> = {
   admin: 'enum.role.admin',
   manager: 'enum.role.manager',
   inspector: 'enum.role.inspector',
+  viewer: 'enum.role.viewer',
 }
 
 export const STATUS_KEY: Record<string, string> = {

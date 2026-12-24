@@ -20,6 +20,7 @@ export interface SessionValue {
   canManageTemplates: boolean
   canManageSites: boolean
   canVerify: boolean
+  hasPermission: (permission: string) => boolean
 }
 
 const noPermissions: Permissions = {
@@ -42,6 +43,7 @@ export const SessionContext = createContext<SessionValue>({
   canManageTemplates: false,
   canManageSites: false,
   canVerify: false,
+  hasPermission: () => false,
 })
 
 export function useSession(): SessionValue {

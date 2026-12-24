@@ -12,6 +12,7 @@ import { intParam, requestOrigin } from '../lib/request'
 import { upsertMembership, type TenantContext } from '../lib/tenancy'
 import { ROLE_PERMISSIONS } from '../lib/permissions'
 import { recordSync } from '../lib/audit'
+import { revokeUserSessions } from '../lib/auth-service'
 import { authenticateApiToken, bearerSecret } from './tokens'
 import type { AppEnv } from '../types'
 import type { UserRow } from '../lib/serialize'
@@ -579,6 +580,9 @@ routes.patch('/Users/:id', canProvision, async (c) => {
       .update(memberships)
       .set({ status: patch.active ? 'active' : 'disabled', lastActiveAt: new Date() })
       .where(and(eq(memberships.orgId, org.id), eq(memberships.userId, id)))
+    if (patch.active === false) {
+      await revokeUserSessions(id, singleOrgAccount ? undefined : org.id)
+    }
   }
 
   await recordSync({
@@ -620,6 +624,9 @@ routes.delete('/Users/:id', canProvision, async (c) => {
     .where(and(eq(memberships.userId, id), ne(memberships.orgId, org.id), eq(memberships.status, 'active')))
   if ((otherActive ?? 0) === 0 && !row.user.isPlatformAdmin) {
     await db.update(users).set({ isActive: false }).where(eq(users.id, id))
+    await revokeUserSessions(id)
+  } else {
+    await revokeUserSessions(id, org.id)
   }
 
   await recordSync({
