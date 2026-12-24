@@ -55,6 +55,25 @@ export interface ChainEntry {
  * The version is stored per row rather than assumed, so a chain written before
  * the upgrade still verifies against the formula that produced it.
  */
+/**
+ * Deterministic JSON serialisation with recursively sorted object keys.
+ *
+ * PostgreSQL `jsonb` reorders object keys on storage (by key length, then
+ * lexicographically), whereas SQLite preserves insertion order. Sorting keys
+ * guarantees `chainHash` computes the exact same digest on both engines.
+ */
+function canonicalJson(value: unknown): string {
+  if (value === null || value === undefined) return 'null'
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
 export function chainHash(entry: ChainEntry, prevHash: string, version = CHAIN_VERSION): string {
   const fields = [
     prevHash,
@@ -75,7 +94,7 @@ export function chainHash(entry: ChainEntry, prevHash: string, version = CHAIN_V
       String(entry.seq ?? ''),
       entry.userId ?? '',
       entry.actorName ?? '',
-      JSON.stringify((entry as { meta?: unknown }).meta ?? null),
+      canonicalJson((entry as { meta?: unknown }).meta ?? null),
       (entry as { ip?: string | null }).ip ?? '',
     )
   }

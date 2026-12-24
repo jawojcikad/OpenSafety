@@ -163,7 +163,14 @@ for (const target of TARGETS) {
       }
 
       const [, passed, failed] = summary
-      if (failed !== '0') throw new Error(`${failed} assertion(s) failed — see output above`)
+      if (failed !== '0') {
+        const failedLines = plain
+          .split('\n')
+          .filter((line) => line.includes('✗') || line.trimStart().startsWith('{'))
+          .slice(0, 20)
+          .join('\n')
+        throw new Error(`${failed} assertion(s) failed:\n${failedLines}`)
+      }
       results.push({ label: target.label, status: 'passed', detail: `${passed} assertions` })
       console.log(`  \x1b[32m✓ ${passed} assertions\x1b[0m`)
     } finally {
