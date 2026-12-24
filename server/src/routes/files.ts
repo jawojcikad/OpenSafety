@@ -26,10 +26,12 @@ routes.get('/:id', requireAuth, async (c) => {
   const file = Bun.file(`${env.uploadDir}/${id.slice(4, 8)}/${id}${extension ? `.${extension}` : ''}`)
   if (!(await file.exists())) throw notFound('File is no longer stored')
 
+  const safeFilename = row.filename.replace(/[\r\n"\\]/g, '_').replace(/[^\x20-\x7e]/g, '_') || row.id
   c.header('Content-Type', row.mime)
   c.header('Content-Length', String(row.size))
   c.header('Cache-Control', 'private, max-age=31536000, immutable')
-  c.header('Content-Disposition', `inline; filename="${row.filename.replace(/"/g, '')}"`)
+  c.header('X-Content-Type-Options', 'nosniff')
+  c.header('Content-Disposition', `inline; filename="${safeFilename}"`)
   return c.body(file)
 })
 

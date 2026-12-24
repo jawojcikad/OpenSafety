@@ -18,6 +18,9 @@ const PRIVATE_V4: [RegExp, string][] = [
   [/^169\.254\./, 'link-local'],
   [/^172\.(1[6-9]|2\d|3[01])\./, 'private'],
   [/^192\.168\./, 'private'],
+  [/^198\.(18|19)\./, 'benchmark'],
+  [/^(22[4-9]|23\d)\./, 'multicast'],
+  [/^(24\d|25[0-5])\./, 'reserved'],
 ]
 
 /** Hostnames that point back inside our own network by convention. */
@@ -33,10 +36,37 @@ const BLOCKED_HOSTNAMES = new Set(['localhost', 'localhost.localdomain', 'metada
  * pass the guard in every environment.
  */
 function expandMappedIPv4(host: string): string | null {
-  // `::ffff:a.b.c.d` (mapped, RFC 4291) and `::a.b.c.d` (compatible, deprecated)
-  // both mean "an IPv4 address wearing an IPv6 hat". A URL may also spell the
-  // same address out in full — `0:0:0:0:0:ffff:a9fe:a9fe` — so `::` is expanded
-  // into its eight groups before the shape is judged.
+  // Handle dotted IPv4 tail first (`::ffff:127.0.0.1` or `0:0:0:0:0:ffff:127.0.0.1`),
+  // where the IPv4 literal occupies the final 32 bits (two 16-bit groups).
+  const lastColon = host.lastIndexOf(':')
+  if (lastColon !== -1 && host.slice(lastColon + 1).includes('.')) {
+    const ipv4 = host.slice(lastColon + 1)
+    if (isIP(ipv4) !== 4) return null
+    // Preserve `::` when the dotted IPv4 immediately follows `::` (e.g. `64:ff9b::169.254.169.254`).
+    const prefix = host[lastColon - 1] === ':' ? host.slice(0, lastColon + 1) : host.slice(0, lastColon)
+    let prefixGroups: string[]
+    if (prefix.includes('::')) {
+      const [h = '', t = ''] = prefix.split('::')
+      const head = h.split(':').filter(Boolean)
+      const tail = t.split(':').filter(Boolean)
+      const missing = 6 - head.length - tail.length
+      if (missing < 0) return null
+      prefixGroups = [...head, ...Array.from({ length: missing }, () => '0'), ...tail]
+    } else {
+      prefixGroups = prefix.split(':').filter(Boolean)
+    }
+    if (prefixGroups.length !== 6) return null
+    if (!prefixGroups.every((group) => /^[0-9a-f]{1,4}$/i.test(group))) return null
+    const v = (i: number) => Number.parseInt(prefixGroups[i]!, 16)
+    const isMappedOrCompat =
+      prefixGroups.slice(0, 5).every((_, i) => v(i) === 0) && (v(5) === 0 || v(5) === 0xffff)
+    // Well-known NAT64 prefix 64:ff9b::/96 embeds an IPv4 address in the low 32 bits.
+    const isNat64 = v(0) === 0x0064 && v(1) === 0xff9b && prefixGroups.slice(2, 6).every((_, i) => v(i + 2) === 0)
+    return isMappedOrCompat || isNat64 ? ipv4 : null
+  }
+
+  // `::ffff:xxxx:xxxx` (mapped, RFC 4291), `::xxxx:xxxx` (compatible, deprecated),
+  // and `64:ff9b::xxxx:xxxx` (NAT64, RFC 6052).
   let groups: string[]
   if (host.includes('::')) {
     const head = host.split('::')[0]!.split(':').filter(Boolean)
@@ -49,30 +79,19 @@ function expandMappedIPv4(host: string): string | null {
   }
 
   if (groups.length !== 8) return null
-
-  // `::ffff:127.0.0.1` still carries a dotted tail. `new URL()` normalises it
-  // to hex, but a resolver may hand it over untouched.
-  const last = groups[7]!
-  if (last.includes('.')) {
-    if (isIP(last) !== 4) return null
-    if (!groups.slice(0, 5).every((group) => Number.parseInt(group, 16) === 0)) return null
-    const marker = Number.parseInt(groups[5]!, 16)
-    if (marker !== 0 && marker !== 0xffff) return null
-    return last
-  }
-
   if (!groups.every((group) => /^[0-9a-f]{1,4}$/i.test(group))) return null
 
   const value = (index: number): number => Number.parseInt(groups[index]!, 16)
   const leadingZero = groups.slice(0, 5).every((_, index) => value(index) === 0)
+  const isNat64 =
+    value(0) === 0x0064 && value(1) === 0xff9b && groups.slice(2, 6).every((_, index) => value(index + 2) === 0)
 
   // Group 6 decides which form this is: `ffff` for mapped, `0` for compatible.
   // Anything else is an ordinary IPv6 address that merely starts with zeroes.
   const sixth = value(5)
-  const mapped = sixth === 0xffff
-  const compatible = sixth === 0 && groups[6] !== '0' || (sixth === 0 && value(7) !== 0)
-  if (!mapped && !compatible) return null
-  if (!leadingZero) return null
+  const mapped = leadingZero && sixth === 0xffff
+  const compatible = leadingZero && sixth === 0 && (value(6) !== 0 || value(7) !== 0)
+  if (!mapped && !compatible && !isNat64) return null
 
   const high = value(6)
   const low = value(7)
@@ -81,8 +100,8 @@ function expandMappedIPv4(host: string): string | null {
 
 /** Why an address is unusable, or null when it is publicly routable. */
 export function classifyAddress(address: string): string | null {
-  // URL.hostname keeps IPv6 in brackets; node's resolver does not.
-  const host = address.replace(/^\[|\]$/g, '').toLowerCase()
+  // URL.hostname keeps IPv6 in brackets; strip brackets and any IPv6 zone id (%eth0).
+  const host = address.replace(/^\[|\]$/g, '').split('%')[0]!.toLowerCase()
 
   // Loopback and the unspecified address are handled before the mapped-address
   // expansion, which would otherwise report `::1` as 0.0.0.1.
@@ -101,6 +120,7 @@ export function classifyAddress(address: string): string | null {
   if (isIP(host) === 6) {
     if (/^f[cd][0-9a-f]{2}:/.test(host)) return 'unique-local'
     if (/^fe[89ab][0-9a-f]:/.test(host)) return 'link-local'
+    if (/^ff[0-9a-f]{2}:/.test(host)) return 'multicast'
     return null
   }
   return null

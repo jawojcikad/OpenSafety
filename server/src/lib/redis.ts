@@ -46,66 +46,64 @@ function encodeCommand(args: string[]): string {
 }
 
 /**
- * Incremental RESP2 reader.
+ * Incremental RESP2 reader operating on raw byte Buffers.
  *
- * Buffers are read as they arrive because a reply can be split across TCP
- * segments; `pending` is the unconsumed tail.
+ * Bulk string lengths (`$<n>\r\n`) are UTF-8 byte lengths, not JavaScript
+ * UTF-16 code-unit lengths — slicing a JS string corrupts any multi-byte
+ * payload (e.g. Polish, German, Spanish, Arabic text).
  */
 class RespReader {
-  private buffer = ''
+  private buffer: Buffer<ArrayBufferLike> = Buffer.alloc(0)
 
-  push(chunk: string): void {
-    this.buffer += chunk
+  push(chunk: Buffer): void {
+    this.buffer = this.buffer.length === 0 ? chunk : Buffer.concat([this.buffer, chunk])
   }
 
-  /** Returns the next complete value, or null when more data is needed. */
+  /** Returns the next complete value, or undefined when more data is needed. */
   next(): Parsed {
-    const { value, rest } = this.parse(this.buffer, 0)
-    if (value === undefined) return undefined
-    this.buffer = rest
-    return value
+    const parsed = this.parse(this.buffer, 0)
+    if (parsed.value === undefined) return undefined
+    this.buffer = this.buffer.subarray(parsed.nextOffset)
+    return parsed.value
   }
 
-  private parse(input: string, start: number): { value: Parsed; rest: string } {
-    if (start >= input.length) return { value: undefined, rest: input }
+  private parse(input: Buffer, start: number): { value: Parsed; nextOffset: number } {
+    if (start >= input.length) return { value: undefined, nextOffset: start }
     const type = input[start]
     const lineEnd = input.indexOf('\r\n', start)
-    if (lineEnd === -1) return { value: undefined, rest: input }
-    const line = input.slice(start + 1, lineEnd)
+    if (lineEnd === -1) return { value: undefined, nextOffset: start }
+    const line = input.toString('utf8', start + 1, lineEnd)
 
     switch (type) {
-      case '+':
-        return { value: line, rest: input.slice(lineEnd + 2) }
-      case '-':
-        return { value: new RedisError(line), rest: input.slice(lineEnd + 2) }
-      case ':':
-        return { value: Number(line), rest: input.slice(lineEnd + 2) }
-      case '$': {
+      case 0x2b: // '+'
+        return { value: line, nextOffset: lineEnd + 2 }
+      case 0x2d: // '-'
+        return { value: new RedisError(line), nextOffset: lineEnd + 2 }
+      case 0x3a: // ':'
+        return { value: Number(line), nextOffset: lineEnd + 2 }
+      case 0x24: { // '$'
         const length = Number(line)
-        if (length === -1) return { value: null, rest: input.slice(lineEnd + 2) }
+        if (length === -1) return { value: null, nextOffset: lineEnd + 2 }
         const from = lineEnd + 2
         const to = from + length
-        // The payload plus its trailing CRLF must both have arrived.
-        if (input.length < to + 2) return { value: undefined, rest: input }
-        return { value: input.slice(from, to), rest: input.slice(to + 2) }
+        if (input.length < to + 2) return { value: undefined, nextOffset: start }
+        return { value: input.toString('utf8', from, to), nextOffset: to + 2 }
       }
-      case '*': {
+      case 0x2a: { // '*'
         const count = Number(line)
-        if (count === -1) return { value: null, rest: input.slice(lineEnd + 2) }
+        if (count === -1) return { value: null, nextOffset: lineEnd + 2 }
         const items: Resp[] = []
         let cursor = lineEnd + 2
         for (let index = 0; index < count; index += 1) {
           const parsed = this.parse(input, cursor)
-          if (parsed.value === undefined) return { value: undefined, rest: input }
+          if (parsed.value === undefined) return { value: undefined, nextOffset: start }
           if (!(parsed.value instanceof RedisError)) items.push(parsed.value)
-          // `rest` is a suffix of the *whole* buffer, so the next offset is the
-          // original length minus what is left — not the length itself.
-          cursor = input.length - parsed.rest.length
+          cursor = parsed.nextOffset
         }
-        return { value: items, rest: input.slice(cursor) }
+        return { value: items, nextOffset: cursor }
       }
       default:
-        return { value: undefined, rest: input }
+        return { value: undefined, nextOffset: start }
     }
   }
 }
@@ -153,14 +151,11 @@ class RedisClient {
     })
 
     socket.on('data', (chunk: Buffer) => {
-      connection.reader.push(chunk.toString('utf8'))
+      connection.reader.push(chunk)
       for (;;) {
         const reply = connection.reader.next()
         if (reply === undefined) break
-        const waiter = connection.pending.shift()
-        if (!waiter) continue
-        if (reply instanceof RedisError) waiter.reject(reply)
-        else if (reply !== undefined) waiter.resolve(reply)
+        this.onReply(connection, reply)
       }
     })
 
@@ -185,6 +180,13 @@ class RedisClient {
 
     connection.connected = true
     return connection
+  }
+
+  protected onReply(connection: Connection, reply: Exclude<Parsed, undefined>): void {
+    const waiter = connection.pending.shift()
+    if (!waiter) return
+    if (reply instanceof RedisError) waiter.reject(reply)
+    else waiter.resolve(reply)
   }
 
   private send(args: string[]): Promise<Resp> {
@@ -248,25 +250,23 @@ class RedisSubscriber extends RedisClient {
     super(url)
   }
 
+  protected override onReply(connection: Connection, reply: Exclude<Parsed, undefined>): void {
+    if (Array.isArray(reply) && reply.length === 3 && reply[0] === 'message') {
+      const [, incoming, message] = reply as [string, string, string]
+      if (typeof incoming === 'string' && typeof message === 'string') {
+        this.handler?.(incoming, message)
+      }
+      return
+    }
+    super.onReply(connection, reply)
+  }
 
   /** A subscription owns its socket: Redis forbids anything else on it. */
   async subscribe(channel: string, handler: (message: string) => void): Promise<void> {
-    const connection = await this.connect()
+    await this.connect()
     this.handler = (incoming, message) => {
       if (incoming === channel) handler(message)
     }
-    // Messages are pushed, not awaited, so this socket gets its own reader.
-    connection.socket.on('data', (chunk: Buffer) => {
-      connection.reader.push(chunk.toString('utf8'))
-      for (;;) {
-        const reply = connection.reader.next()
-        if (reply === undefined) break
-        if (Array.isArray(reply) && reply.length === 3) {
-          const [kind, incoming, message] = reply as [string, string, string]
-          if (kind === 'message' && typeof message === 'string') this.handler?.(incoming, message)
-        }
-      }
-    })
     await this.command('SUBSCRIBE', channel)
   }
 }

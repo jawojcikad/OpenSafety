@@ -80,10 +80,10 @@ function sqliteEngine(): Engine {
   }
 }
 
-function postgresEngine(): Engine {
+async function postgresEngine(): Promise<Engine> {
   if (!env.postgresUrl) throw new Error('DB_DRIVER=postgres requires POSTGRES_URL')
   const client = new PostgresClient({ connectionString: env.postgresUrl })
-  client.connect()
+  await client.connect()
 
   return {
     label: `postgres (${env.postgresUrl.replace(/:[^:@/]*@/, ':***@')})`,
@@ -127,7 +127,7 @@ function postgresEngine(): Engine {
   }
 }
 
-export const createEngine = (): Engine =>
+export const createEngine = async (): Promise<Engine> =>
   env.dbDriver === 'postgres' ? postgresEngine() : sqliteEngine()
 
 /** Splits a generated file into individual statements. */
@@ -146,9 +146,9 @@ function splitStatements(sql: string): string[] {
 
 export async function migrate(options: { quiet?: boolean } = {}): Promise<MigrationResult> {
   const log = options.quiet ? () => {} : (message: string) => console.log(message)
-  ensureRuntimeDirs()
+  if (env.dbDriver === 'sqlite') ensureRuntimeDirs()
 
-  const engine = createEngine()
+  const engine = await createEngine()
   const journalPath = resolve(engine.migrationsDir, 'meta/_journal.json')
 
   try {

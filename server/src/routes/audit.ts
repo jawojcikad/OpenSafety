@@ -1,14 +1,16 @@
 import { Hono } from 'hono'
-import { and, count, desc, eq, gte, like, lte, or, type SQL } from 'drizzle-orm'
+import { and, count, desc, eq, gte, lte, or, type SQL } from 'drizzle-orm'
 import { db } from '../db/client'
+import { containsInsensitive } from '../db/dialect'
 import { auditLog } from '../db/schema'
+import { badRequest } from '../lib/errors'
 import { serializeAuditEntry } from '../lib/serialize'
-import { intParam } from '../lib/request'
-import { requireAuth, requireRole } from '../middleware/auth'
+import { dateParam, intParam } from '../lib/request'
+import { requireAuth, requirePermission } from '../middleware/auth'
 import type { AppEnv } from '../types'
 
 const routes = new Hono<AppEnv>()
-routes.use('*', requireAuth, requireRole('admin', 'manager'))
+routes.use('*', requireAuth, requirePermission('audit:read'))
 
 routes.get('/', async (c) => {
   const orgId = c.get('org').id
@@ -18,13 +20,20 @@ routes.get('/', async (c) => {
   if (c.req.query('entityId')) filters.push(eq(auditLog.entityId, c.req.query('entityId')!))
   if (c.req.query('userId')) filters.push(eq(auditLog.userId, c.req.query('userId')!))
   if (c.req.query('action')) filters.push(eq(auditLog.action, c.req.query('action')!))
-  if (c.req.query('from')) filters.push(gte(auditLog.at, new Date(c.req.query('from')!)))
-  if (c.req.query('to')) filters.push(lte(auditLog.at, new Date(c.req.query('to')!)))
+  if (c.req.query('from')) {
+    const fromDate = dateParam(c.req.query('from'))
+    if (!fromDate) throw badRequest('Invalid "from" date')
+    filters.push(gte(auditLog.at, fromDate))
+  }
+  if (c.req.query('to')) {
+    const toDate = dateParam(c.req.query('to'))
+    if (!toDate) throw badRequest('Invalid "to" date')
+    filters.push(lte(auditLog.at, toDate))
+  }
 
   const search = c.req.query('q')?.trim()
   if (search) {
-    const pattern = `%${search}%`
-    filters.push(or(like(auditLog.summary, pattern), like(auditLog.actorName, pattern))!)
+    filters.push(or(containsInsensitive(auditLog.summary, search), containsInsensitive(auditLog.actorName, search))!)
   }
 
   const pageSize = Math.min(200, intParam(c.req.query('pageSize'), 50))

@@ -114,7 +114,7 @@ export function computeProgress(
         failures += 1
         if (item.critical) criticalFailures += 1
       }
-      if (item.weight > 0) {
+      if (item.weight > 0 && draft.compliant !== null) {
         maxScore += item.weight
         if (draft.compliant === true) score += item.weight
       }

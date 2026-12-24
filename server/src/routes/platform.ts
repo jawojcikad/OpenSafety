@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { and, asc, count, desc, eq, gte, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, sql } from 'drizzle-orm'
 import { db } from '../db/client'
+import { containsInsensitive } from '../db/dialect'
 import {
   ISOLATION_MODES,
   ORG_MEMBERSHIP_ROLES,
@@ -50,7 +51,7 @@ routes.get('/', async (c) => {
 
   const filters = []
   if (status) filters.push(eq(organizations.status, status as never))
-  if (search) filters.push(sql`lower(${organizations.name}) like ${`%${search.toLowerCase()}%`}`)
+  if (search) filters.push(containsInsensitive(organizations.name, search))
 
   const where = filters.length ? and(...filters) : undefined
 
@@ -73,18 +74,18 @@ routes.get('/', async (c) => {
         db
           .select({ orgId: memberships.orgId, total: count() })
           .from(memberships)
-          .where(sql`${memberships.orgId} in ${ids} and ${memberships.status} = 'active'`)
+          .where(and(inArray(memberships.orgId, ids), eq(memberships.status, 'active')))
           .groupBy(memberships.orgId),
-        db.select({ orgId: sites.orgId, total: count() }).from(sites).where(sql`${sites.orgId} in ${ids}`).groupBy(sites.orgId),
+        db.select({ orgId: sites.orgId, total: count() }).from(sites).where(inArray(sites.orgId, ids)).groupBy(sites.orgId),
         db
           .select({ orgId: inspections.orgId, total: count() })
           .from(inspections)
-          .where(sql`${inspections.orgId} in ${ids}`)
+          .where(inArray(inspections.orgId, ids))
           .groupBy(inspections.orgId),
         db
           .select({ orgId: issues.orgId, total: count() })
           .from(issues)
-          .where(sql`${issues.orgId} in ${ids} and ${issues.status} in ('open','in_progress','blocked')`)
+          .where(and(inArray(issues.orgId, ids), inArray(issues.status, ['open', 'in_progress', 'blocked'])))
           .groupBy(issues.orgId),
       ])
     : [[], [], [], []]
@@ -361,9 +362,10 @@ routes.patch('/:id', async (c) => {
   if (body.name !== undefined) patch.name = body.name
   if (body.plan !== undefined) {
     patch.plan = body.plan
-    // Re-apply the new plan's defaults; explicit overrides win.
-    patch.limits = { ...PLAN_LIMITS[body.plan as Plan], ...(body.limits ?? row.limits ?? {}) }
-    patch.features = { ...PLAN_FEATURES[body.plan as Plan], ...(body.features ?? row.features ?? {}) }
+    // Re-apply the new plan's defaults cleanly so downgrades actually revoke
+    // higher-tier limits and features; only explicit overrides in this request win.
+    patch.limits = { ...PLAN_LIMITS[body.plan as Plan], ...(body.limits ?? {}) }
+    patch.features = { ...PLAN_FEATURES[body.plan as Plan], ...(body.features ?? {}) }
   } else if (body.limits || body.features) {
     if (body.limits) patch.limits = { ...(row.limits ?? PLAN_LIMITS[row.plan]), ...body.limits }
     if (body.features) patch.features = { ...(row.features ?? PLAN_FEATURES[row.plan]), ...body.features }

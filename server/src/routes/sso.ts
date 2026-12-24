@@ -19,9 +19,8 @@ import {
 } from '../lib/oidc'
 import { hueFromString, newId, randomToken } from '../lib/ids'
 import { hashPassword } from '../lib/password'
-import { requestMeta } from '../lib/request'
+import { requestHost, requestMeta } from '../lib/request'
 import { issueSession } from '../lib/auth-service'
-import { mfaRequiredFor } from '../lib/mfa'
 import { decryptSecret, encryptSecret } from '../lib/secrets'
 import { DEFAULT_ORG_SLUG, findOrgById, findOrgBySlug, membershipFor, slugFromHost, upsertMembership, type TenantContext } from '../lib/tenancy'
 import { env } from '../env'
@@ -181,9 +180,7 @@ function publicConfig(row: ConnectionRow | null, origin: string) {
  * hostname, then the default instance. Never creates anything.
  */
 async function publicOrg(c: Context<AppEnv>): Promise<TenantContext> {
-  const slug =
-    c.req.header('x-org-slug')?.trim().toLowerCase() ||
-    slugFromHost(c.req.header('x-forwarded-host') ?? c.req.header('host'))
+  const slug = c.req.header('x-org-slug')?.trim().toLowerCase() || slugFromHost(requestHost(c))
   if (slug) {
     const org = await findOrgBySlug(slug)
     if (!org) throw notFound('Unknown instance')
@@ -357,6 +354,7 @@ routes.delete('/config', requireAuth, requirePermission('sso:manage'), async (c)
 
 routes.get('/login', async (c) => {
   const org = await publicOrg(c)
+  if (!org.features.sso) throw forbidden('Single sign-on is not enabled on this instance plan')
   const connection = await connectionFor(org.id)
   if (!connection || !connection.enabled) throw badRequest('Single sign-on is not enabled for this instance')
 
@@ -469,6 +467,13 @@ routes.get('/callback', async (c) => {
       if (!mayAssign) throw forbidden('Your account is not a member of this instance')
       await upsertMembership({ orgId: org.id, userId: user.id, role: connection.defaultRole })
     }
+
+    // Pin the IdP subject on first federated sign-in so a future subject
+    // collision cannot hijack this account.
+    if (!user.externalId && profile.subject) {
+      await db.update(users).set({ externalId: profile.subject }).where(eq(users.id, user.id))
+      user = { ...user, externalId: profile.subject }
+    }
   }
 
   const meta = requestMeta(c)
@@ -476,7 +481,7 @@ routes.get('/callback', async (c) => {
   // Exactly the cookie pair issued by /api/auth/login (os_at / os_rt). SSO proves
   // the first factor, never the second: an instance with mfaRequired still gets
   // a limited session that must be stepped up through /api/mfa.
-  await issueSession(c, user, { ...meta, orgId: org.id, mfaVerified: !mfaRequiredFor(org) })
+  await issueSession(c, user, { ...meta, orgId: org.id, mfaVerified: false })
   await db.update(ssoConnections).set({ lastUsedAt: new Date() }).where(eq(ssoConnections.id, connection.id))
 
   await recordSync({

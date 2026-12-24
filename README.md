@@ -66,8 +66,8 @@ Full setup, production mode and configuration: [Getting started](#getting-starte
 
 ## Documentation
 
-A browsable, self-contained operations guide lives in [`docs/`](docs/) — open
-[`docs/index.html`](docs/index.html) straight from disk, no server needed.
+A browsable, self-contained operations guide lives in [`docs/`](docs/) — build it with
+`bun run docs:build` and open `docs/index.html` straight from disk, no server needed.
 
 It is written for **five levels of reader**, each assuming the ones above it:
 
@@ -293,6 +293,20 @@ bun run start        # Bun serves the API *and* the built SPA on :8787
 
 `server/src/index.ts` serves `web/dist` when it exists, with hashed assets cached immutably and SPA deep links falling through to `index.html`.
 
+### Production mode — Docker
+
+```bash
+docker build -t opensafety .
+docker run -p 8787:8787 \
+  -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+  -e PUBLIC_ORIGIN="https://safety.example.com" \
+  -v opensafety_data:/data \
+  opensafety
+```
+
+For multi-node deployments with PostgreSQL, Redis and a dedicated background worker, see [`docker-compose.yml`](docker-compose.yml).
+
 ---
 
 ## Scripts
@@ -309,17 +323,17 @@ bun run start        # Bun serves the API *and* the built SPA on :8787
 | `bun run db:seed` | Migrate + seed demo data (skips if users exist) |
 | `bun run db:reset` | Wipe the database, migrate, re-seed |
 | `bun run worker` | Run the background worker (job queue) as its own process |
-| `bun run smoke` | 126-assertion end-to-end API test against a running server |
+| `bun run smoke` | 146-assertion end-to-end API test against a running server |
 | `bun run db:matrix` | Run the whole smoke suite against **SQLite and PostgreSQL**, re-seeding each |
 | `bun run check:redis` | Verify the Redis client against a live Redis (needs `REDIS_URL`) |
 | `bun run check:scale` | Boot **two** API nodes on one Redis and prove cross-node events and shared limits |
-| `bun run check:url-guard` | SSRF address classification, including the IPv4-mapped IPv6 forms |
+| `bun run check:url-guard` | SSRF address classification, including IPv4-mapped IPv6 and NAT64 forms |
 | `bun run check:audit-chain` | Prove the audit chain notices a rewrite of any covered field |
+| `bun run check:totp` | Verify TOTP against the RFC 6238 test vectors |
 | `bun run check:i18n` | Every `t()` call site and every enum key map resolves in all five locales |
 | `bun run docs:build` | Rebuild the five-language documentation site into `docs/` |
 | `bun run check:docs` | Typecheck the documentation content — proves locale key parity |
 | `bun run db:migrate:pg` | Apply the PostgreSQL migrations |
-| `cd server && bun scripts/totp-check.ts` | Verify TOTP against the RFC 6238 test vectors |
 | `cd web && bun run gen:icons` | Regenerate PWA icons (no image dependency) |
 
 ---
@@ -333,7 +347,7 @@ Server environment variables (all optional, sensible defaults in `server/src/env
 | `PORT` | `8787` | |
 | `DATABASE_PATH` | `server/data/safeguard.db` | |
 | `UPLOAD_DIR` | `server/data/uploads` | |
-| `JWT_SECRET` | dev placeholder | **Set this in production** — startup reports whether it is configured |
+| `JWT_SECRET` | dev placeholder | **Required in production** (min 32 chars — startup fails fast if missing) |
 | `ACCESS_TTL` / `REFRESH_TTL` | `1800` / `2592000` | Seconds |
 | `CORS_ORIGINS` | `http://localhost:5173,…` | Only needed when the API is on another origin |
 | `MAX_UPLOAD_BYTES` | `12582912` | |
@@ -345,8 +359,9 @@ Server environment variables (all optional, sensible defaults in `server/src/env
 | `REDIS_URL` | — | Set to share live events and rate limits across API nodes |
 | `ALLOW_PRIVATE_WEBHOOKS` | `0` | `1` lets a webhook target a private address while developing |
 | `PUBLIC_ORIGIN` | — | Required in production for OIDC: the OAuth `redirect_uri` must match a registered value |
+| `BASE_DOMAIN` | `opensafety.app` | Optional base domain for `<slug>.<BASE_DOMAIN>` tenant resolution |
 | `SMTP_URL` / `SMTP_TOKEN` | — | Outbound mail; empty means log-only preview |
-| `ENCRYPTION_KEY` | dev placeholder | Used to sign instance exports — **set this in production** |
+| `ENCRYPTION_KEY` | dev placeholder | Encrypts stored secrets — **required in production** (min 32 chars) |
 
 ---
 
@@ -374,9 +389,9 @@ OpenSafety/
 │  │                           dashboard, uploads, files, audit, events,
 │  │                           organizations, platform, ops, mfa, sso, tokens,
 │  │                           webhooks, schedules, scim
-│  ├─ worker.ts                background worker process
+│  │  ├─ worker.ts             background worker process
 │  └─ scripts/                 smoke, db-matrix-check, redis-check, scale-check,
-│                              totp-check
+│                              totp-check, url-guard-check, audit-chain-check
 └─ web/
    ├─ src/
    │  ├─ lib/                  api client, types, checklist engine, offline outbox,
@@ -450,7 +465,7 @@ GET    /api/platform/jobs          |  POST /api/platform/jobs/:id/retry
 # enterprise — identity and integrations
 GET|POST /api/mfa/factors          |  POST /api/mfa/setup | /verify | /challenge | /disable | /recovery
 GET|PUT|DELETE /api/sso/config      GET /api/sso/login | /callback
-GET|POST /api/tokens               DELETE /:id  |  POST /:id/rotate
+GET|POST /api/tokens               DELETE /:id  |  POST /rotate/:id
 GET|POST /api/webhooks             PATCH|DELETE /:id  |  POST /:id/test  |  GET /deliveries
 GET|POST /api/schedules            PATCH|DELETE /:id  |  POST /:id/run-now
 /scim/v2/Users  /Groups             service-account tokens only
@@ -465,14 +480,14 @@ GET    /api/openapi.json | /api/docs
 ## Testing
 
 ```bash
-bun run smoke                          # 126 assertions against a running server
+bun run smoke                          # 146 assertions against a running server
 bun run db:matrix                      # the same suite against SQLite *and* PostgreSQL
 REDIS_URL=… bun run check:redis        # the Redis client against a live Redis
 REDIS_URL=… bun run check:scale        # two API nodes on one Redis, plus degradation
 bun run check:url-guard                # SSRF address classification
 bun run check:audit-chain              # tamper evidence, field by field
 bun run check:i18n                     # translation keys, all five locales
-cd server && bun scripts/totp-check.ts # RFC 6238 vectors
+bun run check:totp                     # RFC 6238 vectors
 ```
 
 `smoke` covers auth and session invalidation, the team roster (including "the
@@ -548,4 +563,4 @@ production builds only, because the Vite dev server needs inline scripts.
 
 ## Licence
 
-MIT — use it, fork it, self-host it.
+[MIT](LICENSE) — use it, fork it, self-host it.

@@ -21,6 +21,7 @@ import { newId } from './ids'
 export interface AppEvent {
   id: number
   type: string
+  orgId: string | null
   at: number
   data: unknown
 }
@@ -46,9 +47,11 @@ export function subscribe(subscriber: Subscriber): () => void {
   }
 }
 
-/** Events emitted before a client (re)connected, for Last-Event-ID replay. */
-export function eventsSince(lastEventId: number): AppEvent[] {
-  return ring.filter((event) => event.id > lastEventId)
+/** Events emitted before a client (re)connected, scoped to one instance. */
+export function eventsSince(lastEventId: number, orgId?: string | null): AppEvent[] {
+  return ring.filter(
+    (event) => event.id > lastEventId && (orgId === undefined || event.orgId === orgId),
+  )
 }
 
 function deliver(event: AppEvent): void {
@@ -67,16 +70,26 @@ function remember(event: AppEvent): void {
   if (ring.length > RING_SIZE) ring.shift()
 }
 
+function extractOrgId(data: unknown, explicit?: string | null): string | null {
+  if (explicit !== undefined) return explicit
+  if (data && typeof data === 'object' && 'orgId' in data) {
+    const value = (data as { orgId?: unknown }).orgId
+    return typeof value === 'string' ? value : null
+  }
+  return null
+}
+
 /**
  * Publishes an event to every connected client.
  *
  * Returns as soon as local subscribers have been notified; the Redis leg is
  * deliberately not awaited so a slow cache cannot slow down the write path.
  */
-export function broadcast(type: string, data: unknown): void {
+export function broadcast(type: string, data: unknown, orgId?: string | null): void {
+  const resolvedOrgId = extractOrgId(data, orgId)
   const redis = getPublisher(env.redisUrl)
   if (!redis) {
-    const event: AppEvent = { id: ++localSequence, type, at: Date.now(), data }
+    const event: AppEvent = { id: ++localSequence, type, orgId: resolvedOrgId, at: Date.now(), data }
     remember(event)
     deliver(event)
     return
@@ -86,16 +99,16 @@ export function broadcast(type: string, data: unknown): void {
     try {
       const counter = await redis.command('INCR', sequenceKey)
       const id = typeof counter === 'number' ? counter : ++localSequence
-      const event: AppEvent = { id, type, at: Date.now(), data }
+      const event: AppEvent = { id, type, orgId: resolvedOrgId, at: Date.now(), data }
 
       remember(event)
       deliver(event)
       // The origin marker lets the publishing node recognise its own echo.
       await redis.command('PUBLISH', channel, JSON.stringify({ nodeId, event }))
     } catch {
-      // Redis is down: local delivery above already happened, so fall back to a
-      // locally numbered event rather than dropping the notification.
-      const event: AppEvent = { id: ++localSequence, type, at: Date.now(), data }
+      // Redis is down: fall back to a locally numbered event rather than
+      // dropping the notification.
+      const event: AppEvent = { id: ++localSequence, type, orgId: resolvedOrgId, at: Date.now(), data }
       remember(event)
       deliver(event)
     }

@@ -61,7 +61,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     { to: '/templates', label: t('nav.templates'), icon: <Icon path={icons.template} /> },
     ...(canManageSites ? [{ to: '/sites', label: t('nav.sites'), icon: <Icon path={icons.building} /> }] : []),
     ...(isAdmin ? [{ to: '/team', label: t('nav.team'), icon: <Icon path={icons.users} /> }] : []),
-    ...(user?.role !== 'inspector'
+    ...(user?.role === 'admin' || user?.role === 'manager'
       ? [{ to: '/audit', label: t('nav.audit'), icon: <Icon path={icons.history} /> }]
       : []),
     // Administration of the instance itself is an administrator's job; the

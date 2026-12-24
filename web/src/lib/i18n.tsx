@@ -289,10 +289,11 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   const timezone =
     user?.timezone?.trim() || instanceLocaleTimezone(user) || DEFAULT_TIMEZONE
 
-  // Publish to the module slot *and* to `<html>` so plain helpers, screen
-  // readers and the browser's own bidi algorithm all agree on the language.
+  // Publish synchronously before children render so `t()` never lags by a frame
+  // when the user switches language; update DOM attributes in the effect.
+  setActiveFormatting(locale, timezone)
+
   useEffect(() => {
-    setActiveFormatting(locale, timezone)
     const root = document.documentElement
     root.lang = INTL_LOCALE[locale]
     root.dir = directionOf(locale)

@@ -75,7 +75,7 @@ routes.get('/events', (c) =>
   c.json({ events: WEBHOOK_EVENTS, signingAlgorithm: 'sha256', signatureHeader: 'X-OpenSafety-Signature' }),
 )
 
-routes.get('/', async (c) => {
+routes.get('/', requirePermission('webhook:manage'), async (c) => {
   const org = c.get('org')
   const rows = await db
     .select()
@@ -150,7 +150,7 @@ async function webhookInOrg(c: Context<AppEnv>, id: string): Promise<WebhookRow>
   return row
 }
 
-routes.get('/deliveries', async (c) => {
+routes.get('/deliveries', requirePermission('webhook:manage'), async (c) => {
   const org = c.get('org')
   const webhookId = c.req.query('webhookId')?.trim()
   const status = z.enum(DELIVERY_STATUSES).safeParse(c.req.query('status'))

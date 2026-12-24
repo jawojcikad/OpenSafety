@@ -76,12 +76,10 @@ async function main(): Promise<void> {
   // Small stagger so a fleet of workers does not poll in lockstep.
   await sleep(Math.floor(Math.random() * 500))
 
+  const concurrency = Math.max(1, Number.isFinite(CONCURRENCY) ? Math.trunc(CONCURRENCY) : 4)
   while (running) {
-    let didWork = false
-    for (let i = 0; i < CONCURRENCY; i += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      didWork = (await tick()) || didWork
-    }
+    const batch = await Promise.all(Array.from({ length: concurrency }, () => tick()))
+    const didWork = batch.some(Boolean)
     if (!didWork) await sleep(IDLE_MS)
   }
 

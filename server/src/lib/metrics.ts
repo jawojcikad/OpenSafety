@@ -59,15 +59,26 @@ export function metrics(): string {
   lines.push('# TYPE opensafety_memory_rss_bytes gauge')
   lines.push(`opensafety_memory_rss_bytes ${process.memoryUsage.rss()}`)
 
+  // Prometheus requires `# TYPE <metric_name> <type>` once per metric family,
+  // using the bare metric name without any `{labels}`.
+  const declaredTypes = new Set<string>()
+  const declareType = (fullName: string, kind: 'counter' | 'gauge' | 'histogram') => {
+    const base = fullName.split('{')[0]!
+    if (declaredTypes.has(base)) return
+    declaredTypes.add(base)
+    lines.push(`# TYPE ${base} ${kind}`)
+  }
+
   for (const [name, value] of counters) {
-    lines.push(`# TYPE ${name} counter`)
+    declareType(name, 'counter')
     lines.push(`${name} ${value}`)
   }
 
   for (const [name, read] of gauges) {
     try {
-      lines.push(`# TYPE ${name} gauge`)
-      lines.push(`${name} ${read()}`)
+      const value = read()
+      declareType(name, 'gauge')
+      lines.push(`${name} ${value}`)
     } catch {
       /* a broken gauge must not break the scrape */
     }
@@ -76,7 +87,7 @@ export function metrics(): string {
   for (const [key, histogram] of histograms) {
     const name = key.split('{')[0]!
     const labels = key.includes('{') ? key.slice(key.indexOf('{') + 1, -1) : ''
-    lines.push(`# TYPE ${name} histogram`)
+    declareType(name, 'histogram')
     for (let i = 0; i < histogram.buckets.length; i += 1) {
       const bucket = histogram.buckets[i]!
       const labelSet = labels ? `${labels},le="${bucket}"` : `le="${bucket}"`

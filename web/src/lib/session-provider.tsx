@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError } from './api'
-import { SessionContext, type SessionValue } from './session'
+import { clearOfflineData } from './offline'
+import { queryClient } from './query'
+import { SessionContext, type LoginResult, type SessionValue } from './session'
+import { forgetTenant } from './tenant'
 import type { AuthUser, Permissions } from './types'
 const noPermissions: Permissions = {
   manageUsers: false,
@@ -26,6 +29,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const data = await api.get<{ user: AuthUser; permissions: Permissions }>('/api/auth/me')
       setUser(data.user)
       setPermissions(data.permissions)
+      setNeedsBootstrap(false)
       setStatus('authenticated')
     } catch (error) {
       if (error instanceof ApiError && error.isAuth) {
@@ -57,14 +61,38 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       canManageTemplates: permissions.manageTemplates,
       canManageSites: permissions.manageSites,
       canVerify: permissions.verifyActions,
-      login: async (email: string, password: string) => {
-        const data = await api.post<{ user: AuthUser }>('/api/auth/login', { email, password })
+      login: async (email: string, password: string): Promise<LoginResult> => {
+        // Drop any stale tenant selection from a previous user before signing in.
+        forgetTenant()
+        const data = await api.post<{
+          user: AuthUser
+          mfaRequired?: boolean
+          mfaEnrolled?: boolean
+          mfaVerified?: boolean
+        }>('/api/auth/login', { email, password })
+        const result: LoginResult = {
+          mfaRequired: Boolean(data.mfaRequired),
+          mfaEnrolled: Boolean(data.mfaEnrolled),
+          mfaVerified: data.mfaVerified ?? !data.mfaRequired,
+        }
         setUser(data.user)
+        setStatus('authenticated')
+        await bootstrap()
+        return result
+      },
+      bootstrapAdmin: async (name: string, email: string, password: string) => {
+        forgetTenant()
+        const data = await api.post<{ user: AuthUser }>('/api/auth/bootstrap', { name, email, password })
+        setUser(data.user)
+        setNeedsBootstrap(false)
         setStatus('authenticated')
         await bootstrap()
       },
       logout: async () => {
         await api.post('/api/auth/logout').catch(() => undefined)
+        forgetTenant()
+        queryClient.clear()
+        await clearOfflineData()
         setUser(null)
         setPermissions(noPermissions)
         setStatus('anonymous')

@@ -13,6 +13,7 @@
     "smoke": "bun scripts/smoke.ts",
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",
     "db:migrate": "bun src/db/migrate.ts",
+    "db:studio": "drizzle-kit studio --config drizzle.config.ts",
     "worker": "bun src/worker.ts",
     "db:generate:pg": "drizzle-kit generate --config drizzle.pg.config.ts",
     "db:migrate:pg": "DB_DRIVER=postgres bun src/db/migrate.ts",
@@ -21,7 +22,8 @@
     "redis:check": "bun scripts/redis-check.ts",
     "scale:check": "bun scripts/scale-check.ts",
     "check:url-guard": "bun scripts/url-guard-check.ts",
-    "check:audit-chain": "bun scripts/audit-chain-check.ts"
+    "check:audit-chain": "bun scripts/audit-chain-check.ts",
+    "check:totp": "bun scripts/totp-check.ts"
   },
   "dependencies": {
     "drizzle-orm": "^0.44.2",

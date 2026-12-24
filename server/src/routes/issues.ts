@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, like, lte, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, lte, ne, or, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { db } from '../db/client'
+import { containsInsensitive } from '../db/dialect'
 import {
   ISSUE_STATUSES,
   SEVERITIES,
@@ -19,10 +20,11 @@ import { badRequest, conflict, forbidden, notFound, validate } from '../lib/erro
 import { record } from '../lib/audit'
 import { newId } from '../lib/ids'
 import { nextIssueCode } from '../lib/codes'
-import { boolParam, intParam } from '../lib/request'
+import { boolParam, dateParam, intParam, requestOrigin } from '../lib/request'
 import { serializeComment, serializeIssue } from '../lib/serialize'
-import { requireAuth, requireRole } from '../middleware/auth'
+import { requireAuth, requirePermission } from '../middleware/auth'
 import { broadcast } from '../lib/sse'
+import { emitWebhookEvent } from '../lib/webhooks'
 import { toCsv } from '../lib/csv'
 import { exportLocale, translate } from '../lib/i18n'
 import type { AppEnv } from '../types'
@@ -95,7 +97,7 @@ async function requireAssignee(assigneeId: string | null | undefined, orgId: str
 
 /* ------------------------------------------------------------------ */
 
-routes.get('/', async (c) => {
+routes.get('/', requirePermission('issue:read'), async (c) => {
   const orgId = c.get('org').id
   const filters: SQL[] = [eq(issues.orgId, orgId)]
   const status = c.req.query('status')
@@ -121,14 +123,25 @@ routes.get('/', async (c) => {
       )!,
     )
   }
-  if (c.req.query('from')) filters.push(gte(issues.createdAt, new Date(c.req.query('from')!)))
-  if (c.req.query('to')) filters.push(lte(issues.createdAt, new Date(c.req.query('to')!)))
+  if (c.req.query('from')) {
+    const fromDate = dateParam(c.req.query('from'))
+    if (!fromDate) throw badRequest('Invalid "from" date')
+    filters.push(gte(issues.createdAt, fromDate))
+  }
+  if (c.req.query('to')) {
+    const toDate = dateParam(c.req.query('to'))
+    if (!toDate) throw badRequest('Invalid "to" date')
+    filters.push(lte(issues.createdAt, toDate))
+  }
 
   const search = c.req.query('q')?.trim()
   if (search) {
-    const pattern = `%${search}%`
     filters.push(
-      or(like(issues.title, pattern), like(issues.code, pattern), like(issues.description, pattern))!,
+      or(
+        containsInsensitive(issues.title, search),
+        containsInsensitive(issues.code, search),
+        containsInsensitive(issues.description, search),
+      )!,
     )
   }
 
@@ -192,7 +205,7 @@ routes.get('/', async (c) => {
   })
 })
 
-routes.get('/summary', async (c) => {
+routes.get('/summary', requirePermission('issue:read'), async (c) => {
   const orgId = c.get('org').id
   const bySeverity = await db
     .select({ severity: issues.severity, total: count(issues.id) })
@@ -209,7 +222,7 @@ routes.get('/summary', async (c) => {
   return c.json({ bySeverity, byStatus })
 })
 
-routes.get('/export.csv', async (c) => {
+routes.get('/export.csv', requirePermission('issue:read'), async (c) => {
   const orgId = c.get('org').id
   const rows = await db
     .select({ issue: issues, site: sites, assignee: assigneeUser })
@@ -266,7 +279,7 @@ routes.get('/export.csv', async (c) => {
   return c.body(csv)
 })
 
-routes.post('/', async (c) => {
+routes.post('/', requirePermission('issue:create'), async (c) => {
   const body = validate(createSchema, await c.req.json())
   const actor = c.get('user')
   const orgId = c.get('org').id
@@ -352,11 +365,19 @@ routes.post('/', async (c) => {
     meta: { severity: row.severity, site: site.name, inspectionId: row.inspectionId },
   })
   broadcast('issue.created', { orgId, id: row.id, code: row.code, severity: row.severity, title: row.title })
+  emitWebhookEvent(orgId, 'issue.created', {
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    severity: row.severity,
+    siteId: row.siteId,
+    assigneeId: row.assigneeId,
+  })
 
   return c.json({ issue: serializeIssue(row) }, 201)
 })
 
-routes.get('/:id', async (c) => {
+routes.get('/:id', requirePermission('issue:read'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const [row] = await db
@@ -407,7 +428,7 @@ routes.get('/:id', async (c) => {
   })
 })
 
-routes.patch('/:id', async (c) => {
+routes.patch('/:id', requirePermission('issue:create'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const body = validate(patchSchema, await c.req.json())
@@ -420,12 +441,13 @@ routes.patch('/:id', async (c) => {
     .limit(1)
   if (!existing) throw notFound('Issue not found')
 
+  const canManageAll = actor.permissions.includes('*') || actor.permissions.includes('issue:manage')
   const isOwner = existing.createdBy === actor.id
   const isAssignee = existing.assigneeId === actor.id
-  if (actor.role === 'inspector' && !isOwner && !isAssignee) {
+  if (!canManageAll && !isOwner && !isAssignee) {
     throw forbidden('You can only update issues you raised or own')
   }
-  if (body.severity && actor.role === 'inspector' && !isOwner) {
+  if (body.severity && !canManageAll && !isOwner) {
     throw forbidden('Only the reporter can change severity')
   }
 
@@ -495,6 +517,13 @@ routes.patch('/:id', async (c) => {
     meta: { fields: Object.keys(patch).filter((key) => key !== 'updatedAt') },
   })
   broadcast('issue.updated', { orgId, id, code: existing.code, status: updated!.status })
+  emitWebhookEvent(orgId, 'issue.updated', {
+    id,
+    code: existing.code,
+    status: updated!.status,
+    assigneeId: updated!.assigneeId,
+    fields: Object.keys(patch).filter((key) => key !== 'updatedAt'),
+  })
 
   if (statusChanged) {
     await db.insert(comments).values({
@@ -512,7 +541,7 @@ routes.patch('/:id', async (c) => {
 })
 
 /** Explicit verification step by a manager before an action can close. */
-routes.post('/:id/verify', requireRole('admin', 'manager'), async (c) => {
+routes.post('/:id/verify', requirePermission('issue:verify'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const actor = c.get('user')
@@ -558,11 +587,17 @@ routes.post('/:id/verify', requireRole('admin', 'manager'), async (c) => {
     summary: `${actor.name} verified and closed ${existing.code}`,
   })
   broadcast('issue.updated', { orgId, id, code: existing.code, status: 'closed' })
+  emitWebhookEvent(orgId, 'issue.verified', {
+    id,
+    code: existing.code,
+    verifiedBy: actor.id,
+    verifiedAt: now.toISOString(),
+  })
 
   return c.json({ issue: serializeIssue(updated!) })
 })
 
-routes.post('/:id/comments', async (c) => {
+routes.post('/:id/comments', requirePermission('issue:create'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const body = validate(commentSchema, await c.req.json())
@@ -602,7 +637,7 @@ routes.post('/:id/comments', async (c) => {
 })
 
 /** QR label for a physical action card. */
-routes.get('/:id/qr', async (c) => {
+routes.get('/:id/qr', requirePermission('issue:read'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const [row] = await db
@@ -613,7 +648,7 @@ routes.get('/:id/qr', async (c) => {
     .limit(1)
   if (!row) throw notFound('Issue not found')
 
-  const origin = new URL(c.req.url).origin
+  const origin = requestOrigin(c)
   return c.json({
     url: `${origin}/issues/${row.issue.id}`,
     issue: { id: row.issue.id, code: row.issue.code, title: row.issue.title, site: row.site.name },
@@ -621,7 +656,7 @@ routes.get('/:id/qr', async (c) => {
 })
 
 /** Reassign every open action of an inspector to someone else (bulk operation). */
-routes.post('/bulk-assign', requireRole('admin', 'manager'), async (c) => {
+routes.post('/bulk-assign', requirePermission('issue:manage'), async (c) => {
   const orgId = c.get('org').id
   const body = validate(
     z.object({ issueIds: z.array(z.string()).min(1).max(200), assigneeId: z.string().min(1) }),
@@ -631,7 +666,7 @@ routes.post('/bulk-assign', requireRole('admin', 'manager'), async (c) => {
 
   await requireAssignee(body.assigneeId, orgId, actor.isPlatformAdmin)
 
-  await db
+  const updatedRows = await db
     .update(issues)
     .set({ assigneeId: body.assigneeId, updatedAt: new Date() })
     .where(
@@ -641,6 +676,7 @@ routes.post('/bulk-assign', requireRole('admin', 'manager'), async (c) => {
         ne(issues.status, 'closed'),
       ),
     )
+    .returning({ id: issues.id })
 
   record({
     userId: actor.id,
@@ -650,11 +686,11 @@ routes.post('/bulk-assign', requireRole('admin', 'manager'), async (c) => {
     action: 'issue.reassigned',
     entity: 'issue',
     entityId: null,
-    summary: `${actor.name} reassigned ${body.issueIds.length} action(s)`,
+    summary: `${actor.name} reassigned ${updatedRows.length} action(s)`,
     meta: { assigneeId: body.assigneeId },
   })
 
-  return c.json({ ok: true, updated: body.issueIds.length })
+  return c.json({ ok: true, updated: updatedRows.length })
 })
 
 export default routes

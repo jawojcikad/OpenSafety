@@ -2,16 +2,19 @@ import { createMiddleware } from 'hono/factory'
 import { getCookie } from 'hono/cookie'
 import { and, eq } from 'drizzle-orm'
 import { db } from '../db/client'
-import { sessions, users } from '../db/schema'
+import { users } from '../db/schema'
 import { env } from '../env'
 import { ApiError, forbidden, unauthorized } from '../lib/errors'
 import { verifyJwt } from '../lib/jwt'
+import { requestHost } from '../lib/request'
 import {
   DEFAULT_ORG_SLUG,
+  findOrgById,
   findOrgBySlug,
   listMemberships,
   membershipFor,
   slugFromHost,
+  type MembershipWithOrg,
   type TenantContext,
 } from '../lib/tenancy'
 import { ACCESS_COOKIE } from '../lib/auth-service'
@@ -26,12 +29,16 @@ import type { Permission } from '../lib/permissions'
 
 const TENANT_HEADER = 'x-org-slug'
 
-type Resolution = { org: TenantContext; source: AppEnv['Variables']['orgSource']; membershipId: string | null }
+type Resolution = {
+  org: TenantContext
+  source: AppEnv['Variables']['orgSource']
+  membership: MembershipWithOrg | null
+}
 
 /**
  * Picks the instance for this request. Explicit wins over implicit:
  *
- *   1. `X-Org-Slug` header      — set by the web client when switching instance
+ *   1. `X-Org-Slug` header (or `?org=` on SSE) — set by the web client when switching instance
  *   2. hostname                — acme.opensafety.app in a cloud deployment
  *   3. the session's instance  — sticky, so a refresh stays put
  *   4. the user's only/primary membership
@@ -53,23 +60,14 @@ async function resolveTenant(
     if (!membership && !isPlatformAdmin) {
       throw forbidden('You do not have access to this instance')
     }
-    return { org, source: headerSlug ? 'header' : 'hostname', membershipId: membership?.membershipId ?? null }
+    return { org, source: headerSlug ? 'header' : 'hostname', membership }
   }
 
   if (sessionOrgId) {
-    const [session] = await db
-      .select({ orgId: sessions.orgId })
-      .from(sessions)
-      .where(and(eq(sessions.userId, userId), eq(sessions.id, sessionOrgId)))
-      .limit(1)
-    const boundOrgId = session?.orgId
-    if (boundOrgId) {
-      const membership = await membershipFor(userId, boundOrgId)
-      if (membership || isPlatformAdmin) {
-        const slug = await orgSlugFor(boundOrgId)
-        const org = slug ? await findOrgBySlug(slug) : null
-        if (org) return { org, source: 'session', membershipId: membership?.membershipId ?? null }
-      }
+    const membership = await membershipFor(userId, sessionOrgId)
+    if (membership || isPlatformAdmin) {
+      const org = await findOrgById(sessionOrgId)
+      if (org) return { org, source: 'session', membership }
     }
   }
 
@@ -77,26 +75,16 @@ async function resolveTenant(
   const first = memberships[0]
   if (first) {
     const org = await findOrgBySlug(first.orgSlug)
-    if (org) return { org, source: 'membership', membershipId: first.membershipId }
+    if (org) return { org, source: 'membership', membership: first }
   }
 
   // Platform operators without any membership fall back to the default instance.
   if (isPlatformAdmin) {
     const org = await findOrgBySlug(DEFAULT_ORG_SLUG)
-    if (org) return { org, source: 'default', membershipId: null }
+    if (org) return { org, source: 'default', membership: null }
   }
 
   throw forbidden('You are not a member of any instance')
-}
-
-async function orgSlugFor(orgId: string): Promise<string | null> {
-  const { organizations } = await import('../db/schema')
-  const [row] = await db
-    .select({ slug: organizations.slug })
-    .from(organizations)
-    .where(eq(organizations.id, orgId))
-    .limit(1)
-  return row?.slug ?? null
 }
 
 /* ------------------------------------------------------------------ *
@@ -125,12 +113,16 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
     .limit(1)
   if (!user) throw unauthorized('Account is no longer active')
 
+  // EventSource cannot set custom headers, so `/api/events?org=<slug>` is also accepted.
+  const explicitOrg =
+    c.req.header(TENANT_HEADER) ?? (c.req.path === '/api/events' ? c.req.query('org') : undefined)
+
   const resolution = await resolveTenant(
     user.id,
     user.isPlatformAdmin,
     claims.orgId ?? null,
-    c.req.header(TENANT_HEADER),
-    c.req.header('x-forwarded-host') ?? c.req.header('host'),
+    explicitOrg,
+    requestHost(c),
   )
 
   // Suspended instances reject everything except the platform control plane.
@@ -149,17 +141,13 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   let permissions: string[] = []
   let membershipId = ''
 
-  if (resolution.membershipId) {
-    const memberships = await listMemberships(user.id)
-    const active = memberships.find((entry) => entry.membershipId === resolution.membershipId)
-    if (active) {
-      role = active.role
-      permissions = active.permissions
-      membershipId = active.membershipId
-    }
+  if (resolution.membership) {
+    role = resolution.membership.role
+    permissions = resolution.membership.permissions
+    membershipId = resolution.membership.membershipId
   }
 
-  if (permissions.length === 0) {
+  if (permissions.length === 0 && !resolution.membership) {
     // Platform operator viewing an instance they do not belong to.
     permissions = user.isPlatformAdmin ? ['*'] : []
   }

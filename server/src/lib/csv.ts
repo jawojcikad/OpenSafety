@@ -1,7 +1,11 @@
-/** Minimal RFC 4180 CSV writer — no dependency needed for our export sizes. */
+/** Minimal RFC 4180 CSV writer with spreadsheet formula-injection neutralization. */
 export function csvCell(value: unknown): string {
   if (value === null || value === undefined) return ''
-  const text = Array.isArray(value) ? value.join(' | ') : String(value)
+  let text = Array.isArray(value) ? value.join(' | ') : String(value)
+  // Neutralize spreadsheet formula triggers (`=`, `+`, `@`, tab/CR, or non-numeric `-`).
+  if (/^[=+@\t\r]/.test(text) || /^-(?!\d)/.test(text)) {
+    text = `'${text}`
+  }
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 

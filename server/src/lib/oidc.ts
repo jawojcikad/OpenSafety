@@ -7,6 +7,8 @@
  * an identity library.
  */
 import { createHash, createPublicKey, createVerify, randomBytes, timingSafeEqual } from 'node:crypto'
+import { env } from '../env'
+import { assertUsableUrl } from './url-guard'
 
 export interface OidcDiscovery {
   issuer: string
@@ -57,11 +59,31 @@ function base64url(input: Buffer | string): string {
  * Discovery
  * ------------------------------------------------------------------ */
 
+async function guardOidcUrl(rawUrl: string): Promise<void> {
+  // In production enforce the full SSRF guard (HTTPS + public IP); in dev/test
+  // allow localhost IdPs (e.g. local Keycloak / smoke test mock) unless pointing
+  // at cloud metadata or non-loopback private ranges.
+  if (env.isProd) {
+    await assertUsableUrl(rawUrl)
+    return
+  }
+  const parsed = new URL(rawUrl)
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('OIDC endpoints must use http or https')
+  }
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return
+  await assertUsableUrl(rawUrl)
+}
+
 export async function discover(issuer: string): Promise<OidcDiscovery> {
   const base = issuer.replace(/\/+$/, '')
+  const discoveryUrl = `${base}/.well-known/openid-configuration`
+  await guardOidcUrl(discoveryUrl)
   return cached(`oidc:${base}`, 10 * 60_000, async () => {
-    const response = await fetch(`${base}/.well-known/openid-configuration`, {
+    const response = await fetch(discoveryUrl, {
       headers: { Accept: 'application/json' },
+      redirect: 'error',
       signal: AbortSignal.timeout(8000),
     })
     if (!response.ok) throw new Error(`OIDC discovery failed for ${base} (HTTP ${response.status})`)
@@ -134,8 +156,9 @@ interface Jwk {
 }
 
 async function jwks(uri: string): Promise<Jwk[]> {
+  await guardOidcUrl(uri)
   return cached(`jwks:${uri}`, 10 * 60_000, async () => {
-    const response = await fetch(uri, { signal: AbortSignal.timeout(8000) })
+    const response = await fetch(uri, { redirect: 'error', signal: AbortSignal.timeout(8000) })
     if (!response.ok) throw new Error(`JWKS fetch failed (HTTP ${response.status})`)
     return ((await response.json()) as { keys?: Jwk[] }).keys ?? []
   })
@@ -161,7 +184,16 @@ function publicKeyFor(key: Jwk): ReturnType<typeof createPublicKey> {
   throw new Error(`Unsupported JWK key type ${key.kty}`)
 }
 
-function verifyIdToken(input: {
+const ALG_TO_SPEC: Record<string, { digest: string; kty: 'RSA' | 'EC' }> = {
+  RS256: { digest: 'RSA-SHA256', kty: 'RSA' },
+  RS384: { digest: 'RSA-SHA384', kty: 'RSA' },
+  RS512: { digest: 'RSA-SHA512', kty: 'RSA' },
+  ES256: { digest: 'sha256', kty: 'EC' },
+  ES384: { digest: 'sha384', kty: 'EC' },
+  ES512: { digest: 'sha512', kty: 'EC' },
+}
+
+export function verifyIdToken(input: {
   token: string
   keys: Jwk[]
   issuer: string
@@ -173,23 +205,33 @@ function verifyIdToken(input: {
   if (parts.length !== 3) throw new Error('ID token is not a JWT')
 
   const header = JSON.parse(Buffer.from(parts[0]!, 'base64url').toString('utf8')) as {
-    alg: string
+    alg?: string
     kid?: string
   }
-  const candidates = input.keys.filter((key) => !header.kid || key.kid === header.kid)
+  const spec = header.alg ? ALG_TO_SPEC[header.alg] : undefined
+  if (!spec) throw new Error(`Unsupported ID token algorithm "${header.alg ?? 'none'}"`)
+
+  const candidates = input.keys.filter(
+    (key) => key.kty === spec.kty && (!header.kid || key.kid === header.kid),
+  )
   if (candidates.length === 0) throw new Error(`No JWKS key matches kid "${header.kid ?? 'unknown'}"`)
 
   const signed = `${parts[0]}.${parts[1]}`
+  const signature = Buffer.from(parts[2]!, 'base64url')
   let verified = false
   let payload = ''
 
   for (const key of candidates) {
-    const verifier = createVerify(header.alg === 'ES256' ? 'sha256' : 'sha256')
+    const verifier = createVerify(spec.digest)
     verifier.update(signed)
     verifier.end()
     try {
-      // Signature bytes arrive base64url-encoded in a compact JWS.
-      const ok = verifier.verify(publicKeyFor(key), Buffer.from(parts[1]!, 'base64url').toString('binary'), 'binary')
+      const publicKey = publicKeyFor(key)
+      // JWS ECDSA signatures use raw IEEE P1363 (r || s) encoding, not ASN.1 DER.
+      const ok =
+        spec.kty === 'EC'
+          ? verifier.verify({ key: publicKey, dsaEncoding: 'ieee-p1363' }, signature)
+          : verifier.verify(publicKey, signature)
       if (ok) {
         verified = true
         payload = Buffer.from(parts[1]!, 'base64url').toString('utf8')
@@ -205,7 +247,9 @@ function verifyIdToken(input: {
   const claims = JSON.parse(payload) as Record<string, unknown>
   const now = Math.floor((input.nowMs ?? Date.now()) / 1000)
 
-  if (typeof claims.exp === 'number' && claims.exp < now - 60) throw new Error('ID token has expired')
+  if (typeof claims.sub !== 'string' || claims.sub.length === 0) throw new Error('ID token is missing subject')
+  if (typeof claims.exp !== 'number') throw new Error('ID token is missing expiry')
+  if (claims.exp < now - 60) throw new Error('ID token has expired')
   if (typeof claims.nbf === 'number' && claims.nbf > now + 60) throw new Error('ID token is not valid yet')
   if (typeof claims.iat === 'number' && claims.iat > now + 300) throw new Error('ID token was issued in the future')
   if (claims.iss !== input.issuer && String(claims.iss).replace(/\/+$/, '') !== input.issuer.replace(/\/+$/, '')) {
@@ -254,14 +298,22 @@ export async function completeLogin(input: {
     code_verifier: input.verifier,
   })
 
-  const response = await fetch(input.config.tokenEndpoint ?? input.discovery.token_endpoint, {
+  const tokenEndpoint = input.config.tokenEndpoint ?? input.discovery.token_endpoint
+  await guardOidcUrl(tokenEndpoint)
+
+  const tokenHeaders: Record<string, string> = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+    Accept: 'application/json',
+  }
+  if (input.config.clientSecret) {
+    tokenHeaders.Authorization = `Basic ${Buffer.from(`${input.config.clientId}:${input.config.clientSecret}`).toString('base64')}`
+  }
+
+  const response = await fetch(tokenEndpoint, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json',
-      Authorization: `Basic ${Buffer.from(`${input.config.clientId}:${input.config.clientSecret}`).toString('base64')}`,
-    },
+    headers: tokenHeaders,
     body,
+    redirect: 'error',
     signal: AbortSignal.timeout(10_000),
   })
 
@@ -290,8 +342,10 @@ export async function completeLogin(input: {
   const userinfoEndpoint = input.config.userinfoEndpoint ?? input.discovery.userinfo_endpoint
   let userinfo: Record<string, unknown> = {}
   if (userinfoEndpoint) {
+    await guardOidcUrl(userinfoEndpoint)
     const infoResponse = await fetch(userinfoEndpoint, {
       headers: { Authorization: `Bearer ${tokens.access_token}`, Accept: 'application/json' },
+      redirect: 'error',
       signal: AbortSignal.timeout(8000),
     })
     if (infoResponse.ok) userinfo = (await infoResponse.json()) as Record<string, unknown>

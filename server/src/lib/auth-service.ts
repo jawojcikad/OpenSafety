@@ -1,11 +1,11 @@
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import type { Context } from 'hono'
-import { and, eq, gt, isNull, lt } from 'drizzle-orm'
+import { and, count, eq, gt, isNull, lt } from 'drizzle-orm'
 import { db } from '../db/client'
 import { sessions, users, type Role } from '../db/schema'
 import { env } from '../env'
 import { newId, randomToken, sha256 } from './ids'
-import { signJwt } from './jwt'
+import { signJwt, verifyJwt } from './jwt'
 import type { AppEnv } from '../types'
 import type { UserRow } from './serialize'
 
@@ -30,7 +30,12 @@ const refreshCookieOptions = () =>
     maxAge: env.refreshTtlSeconds,
   }) as const
 
-function accessTokenFor(user: UserRow, orgId: string | null, mfaVerified: boolean): string {
+function accessTokenFor(
+  user: UserRow,
+  orgId: string | null,
+  mfaVerified: boolean,
+  sessionId?: string,
+): string {
   return signJwt(
     {
       sub: user.id,
@@ -41,6 +46,7 @@ function accessTokenFor(user: UserRow, orgId: string | null, mfaVerified: boolea
       // Carried in the token so the guard in middleware/tenancy.ts can refuse a
       // half-authenticated session without a session lookup on every request.
       mfa: mfaVerified,
+      ...(sessionId ? { jti: sessionId } : {}),
     },
     env.jwtSecret,
     env.accessTtlSeconds,
@@ -54,14 +60,15 @@ export async function issueSession(
   meta: { ip?: string | null; userAgent?: string | null; orgId?: string | null; mfaVerified?: boolean } = {},
 ): Promise<void> {
   const refreshToken = randomToken(32)
+  const sessionId = newId('ses')
   const now = new Date()
 
   await db.insert(sessions).values({
-    id: newId('ses'),
+    id: sessionId,
     userId: user.id,
     refreshHash: sha256(refreshToken),
     orgId: meta.orgId ?? null,
-    mfaVerified: meta.mfaVerified ?? true,
+    mfaVerified: meta.mfaVerified ?? false,
     userAgent: meta.userAgent ?? null,
     ip: meta.ip ?? null,
     createdAt: now,
@@ -69,7 +76,12 @@ export async function issueSession(
     expiresAt: new Date(now.getTime() + env.refreshTtlSeconds * 1000),
   })
 
-  setCookie(c, ACCESS_COOKIE, accessTokenFor(user, meta.orgId ?? null, meta.mfaVerified ?? true), accessCookieOptions())
+  setCookie(
+    c,
+    ACCESS_COOKIE,
+    accessTokenFor(user, meta.orgId ?? null, meta.mfaVerified ?? false, sessionId),
+    accessCookieOptions(),
+  )
   setCookie(c, REFRESH_COOKIE, refreshToken, refreshCookieOptions())
 }
 
@@ -78,25 +90,35 @@ export async function issueSession(
  *
  * Mints a fresh access token carrying `mfa: true` and marks the device session
  * so a later refresh cannot silently drop back to the unverified claim.
+ * Uses the access token's `jti` (session id) because the refresh cookie is
+ * scoped to `/api/auth` and is not sent to `/api/mfa/*`.
  */
 export async function promoteSession(c: Context<AppEnv>, user: UserRow): Promise<void> {
+  const accessToken = getCookie(c, ACCESS_COOKIE)
+  const claims = accessToken ? verifyJwt(accessToken, env.jwtSecret) : null
+  const sessionId = claims?.jti
   const refreshToken = getCookie(c, REFRESH_COOKIE)
   const orgId = c.get('org')?.id ?? null
 
-  if (refreshToken) {
+  if (sessionId) {
+    await db
+      .update(sessions)
+      .set({ mfaVerified: true })
+      .where(and(eq(sessions.id, sessionId), eq(sessions.userId, user.id), isNull(sessions.revokedAt)))
+  } else if (refreshToken) {
     await db
       .update(sessions)
       .set({ mfaVerified: true })
       .where(and(eq(sessions.refreshHash, sha256(refreshToken)), isNull(sessions.revokedAt)))
   }
 
-  setCookie(c, ACCESS_COOKIE, accessTokenFor(user, orgId, true), accessCookieOptions())
+  setCookie(c, ACCESS_COOKIE, accessTokenFor(user, orgId, true, sessionId), accessCookieOptions())
 }
 
 /**
- * Rotates the refresh token and mints a new access token. Returns null when
- * the token is missing, unknown, expired or already used (replay detection:
- * the row is revoked so the stolen token dies too).
+ * Rotates the refresh token and mints a new access token. Returns false when
+ * the token is missing, unknown, expired or already used. Revocation is
+ * conditional (`revoked_at IS NULL`) so concurrent refreshes cannot both win.
  */
 export async function rotateSession(
   c: Context<AppEnv>,
@@ -106,19 +128,17 @@ export async function rotateSession(
   if (!refreshToken) return false
 
   const hash = sha256(refreshToken)
+  const now = new Date()
+
+  // Atomically consume the single-use refresh token.
   const [session] = await db
-    .select()
-    .from(sessions)
+    .update(sessions)
+    .set({ revokedAt: now, lastSeenAt: now })
     .where(and(eq(sessions.refreshHash, hash), isNull(sessions.revokedAt)))
-    .limit(1)
+    .returning()
 
   if (!session) return false
-
-  const now = new Date()
-  if (session.expiresAt.getTime() <= now.getTime()) {
-    await db.update(sessions).set({ revokedAt: now }).where(eq(sessions.id, session.id))
-    return false
-  }
+  if (session.expiresAt.getTime() <= now.getTime()) return false
 
   const [user] = await db
     .select()
@@ -126,16 +146,7 @@ export async function rotateSession(
     .where(and(eq(users.id, session.userId), eq(users.isActive, true)))
     .limit(1)
 
-  if (!user) {
-    await db.update(sessions).set({ revokedAt: now }).where(eq(sessions.id, session.id))
-    return false
-  }
-
-  // Single-use refresh token.
-  await db
-    .update(sessions)
-    .set({ revokedAt: now, lastSeenAt: now })
-    .where(eq(sessions.id, session.id))
+  if (!user) return false
 
   await issueSession(c, user, {
     ...meta,
@@ -178,7 +189,7 @@ export async function pruneSessions(): Promise<number> {
 
 export async function activeSessionCount(userId: string): Promise<number> {
   const [row] = await db
-    .select({ id: sessions.id })
+    .select({ value: count() })
     .from(sessions)
     .where(
       and(
@@ -187,7 +198,7 @@ export async function activeSessionCount(userId: string): Promise<number> {
         gt(sessions.expiresAt, new Date()),
       ),
     )
-  return row ? 1 : 0
+  return row?.value ?? 0
 }
 
 export const roleRank: Record<Role, number> = { admin: 3, manager: 2, inspector: 1 }

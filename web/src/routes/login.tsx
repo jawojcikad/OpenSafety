@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { ApiError } from '../lib/api'
+import { mfa } from '../lib/admin-api'
 import { useSession } from '../lib/session'
 import { useI18n } from '../lib/i18n'
 import { roleLabel } from '../lib/format'
-import { Button, Card, Field, Input, useToast } from '../components/ui'
+import { Button, Card, Field, Input } from '../components/ui'
 import { LanguageSwitcher } from '../components/language-switcher'
+
+const SHOW_DEMO_ACCOUNTS = import.meta.env.DEV
 
 /** The role is the server's enum; only the rendered label is translated. */
 const DEMO_ACCOUNTS = [
@@ -16,14 +19,16 @@ const DEMO_ACCOUNTS = [
 const DEMO_PASSWORD = 'safety2026'
 
 export default function LoginPage() {
-  const { login, needsBootstrap } = useSession()
+  const { login, bootstrapAdmin, refresh, needsBootstrap } = useSession()
   const navigate = useNavigate()
   const location = useLocation()
-  const toast = useToast()
   const { t } = useI18n()
 
-  const [email, setEmail] = useState(needsBootstrap ? '' : 'anna@opensafety.dev')
-  const [password, setPassword] = useState(needsBootstrap ? '' : DEMO_PASSWORD)
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState(!needsBootstrap && SHOW_DEMO_ACCOUNTS ? 'anna@opensafety.dev' : '')
+  const [password, setPassword] = useState(!needsBootstrap && SHOW_DEMO_ACCOUNTS ? DEMO_PASSWORD : '')
+  const [mfaStep, setMfaStep] = useState(false)
+  const [mfaCode, setMfaCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -34,7 +39,40 @@ export default function LoginPage() {
     setBusy(true)
     setError(null)
     try {
-      await login(email.trim(), password)
+      if (needsBootstrap) {
+        await bootstrapAdmin(name.trim(), email.trim(), password)
+        navigate('/', { replace: true })
+        return
+      }
+      const result = await login(email.trim(), password)
+      if (result.mfaRequired && !result.mfaVerified) {
+        if (result.mfaEnrolled) {
+          setMfaStep(true)
+          setMfaCode('')
+          return
+        }
+        navigate('/security', { replace: true })
+        return
+      }
+      navigate(from, { replace: true })
+    } catch (caught) {
+      if (caught instanceof ApiError) {
+        setError(caught.message)
+      } else {
+        setError(t('login.unreachable'))
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const submitMfa = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await mfa.challenge(mfaCode.trim())
+      await refresh()
       navigate(from, { replace: true })
     } catch (caught) {
       if (caught instanceof ApiError) {
@@ -76,38 +114,98 @@ export default function LoginPage() {
         </div>
 
         <Card className="p-6">
-          <form onSubmit={submit} className="space-y-4">
-            <Field label={t('login.email')} required>
-              <Input
-                type="email"
-                autoComplete="username"
-                inputMode="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@company.com"
+          {mfaStep ? (
+            <form onSubmit={submitMfa} className="space-y-4">
+              <Field
+                label={t('security.mfa.code')}
+                hint={t('security.mfa.codeHint')}
                 required
-                autoFocus={!needsBootstrap}
-              />
-            </Field>
+                error={error ?? undefined}
+              >
+                <Input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={mfaCode}
+                  onChange={(event) => setMfaCode(event.target.value)}
+                  placeholder="123456"
+                  required
+                  autoFocus
+                />
+              </Field>
 
-            <Field label={t('login.password')} required error={error ?? undefined}>
-              <Input
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="••••••••"
-                required
-              />
-            </Field>
+              <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={mfaCode.trim().length < 6}>
+                {t('security.mfa.confirm')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                block
+                onClick={() => {
+                  setMfaStep(false)
+                  setMfaCode('')
+                  setError(null)
+                }}
+              >
+                {t('common.cancel')}
+              </Button>
+            </form>
+          ) : (
+            <form onSubmit={submit} className="space-y-4">
+              {needsBootstrap ? (
+                <Field label={t('team.modal.fullName')} required>
+                  <Input
+                    type="text"
+                    autoComplete="name"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    placeholder="Anna Kowalski"
+                    minLength={2}
+                    maxLength={80}
+                    required
+                    autoFocus
+                  />
+                </Field>
+              ) : null}
 
-            <Button type="submit" variant="primary" size="lg" block loading={busy}>
-              {busy ? t('login.signingIn') : t('login.signIn')}
-            </Button>
-          </form>
+              <Field label={t('login.email')} required>
+                <Input
+                  type="email"
+                  autoComplete="username"
+                  inputMode="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="you@company.com"
+                  required
+                  autoFocus={!needsBootstrap}
+                />
+              </Field>
+
+              <Field label={t('login.password')} required error={error ?? undefined}>
+                <Input
+                  type="password"
+                  autoComplete={needsBootstrap ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="••••••••"
+                  minLength={needsBootstrap ? 8 : 1}
+                  required
+                />
+              </Field>
+
+              <Button type="submit" variant="primary" size="lg" block loading={busy}>
+                {busy
+                  ? t('login.signingIn')
+                  : needsBootstrap
+                    ? t('login.createFirstAdmin')
+                    : t('login.signIn')}
+              </Button>
+            </form>
+          )}
         </Card>
 
-        {!needsBootstrap ? (
+        {!needsBootstrap && !mfaStep && SHOW_DEMO_ACCOUNTS ? (
           <div className="mt-5">
             <p className="mb-2 text-center text-[11px] tracking-wider text-faint uppercase">{t('login.demoAccounts')}</p>
             <div className="space-y-1.5">
@@ -132,18 +230,9 @@ export default function LoginPage() {
               {t('login.demoPassword')} <span className="font-mono text-muted">{DEMO_PASSWORD}</span>
             </p>
           </div>
-        ) : (
-          <p className="mt-5 text-center text-xs text-muted">
-            {t('login.noAccount')}{' '}
-            <button
-              type="button"
-              className="text-brand underline-offset-2 hover:underline"
-              onClick={() => toast.push(t('login.bootstrapHint'))}
-            >
-              {t('login.createFirstAdmin')}
-            </button>
-          </p>
-        )}
+        ) : needsBootstrap ? (
+          <p className="mt-5 text-center text-xs text-muted">{t('login.noAccount')}</p>
+        ) : null}
 
         <LanguageSwitcher className="mt-6 flex justify-center" />
 

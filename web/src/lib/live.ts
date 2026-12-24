@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { getTenantSlug, subscribeTenant } from './tenant'
 
 export type LiveEvent = {
   id: number
@@ -11,24 +12,29 @@ export type LiveEvent = {
 type Handler = (event: LiveEvent) => void
 
 let source: EventSource | null = null
+let sourceTenant: string | null = null
 let refCount = 0
 const handlers = new Set<Handler>()
-let lastEventId = 0
 
 /**
  * One shared SSE connection for the whole app. Components subscribe to the
- * events they care about; the socket is reference-counted and auto-reconnects
- * (the browser handles reconnection, and the server replays missed events via
- * Last-Event-ID).
+ * events they care about; the socket is reference-counted, scoped to the active
+ * instance via `?org=`, and reconnects automatically on instance switches.
  */
 function ensureConnection(): void {
-  if (source) return
-  source = new EventSource('/api/events', { withCredentials: true })
+  const slug = getTenantSlug()
+  if (source && sourceTenant === slug) return
+  if (source) {
+    source.close()
+    source = null
+  }
+  sourceTenant = slug
+  const url = slug ? `/api/events?org=${encodeURIComponent(slug)}` : '/api/events'
+  source = new EventSource(url, { withCredentials: true })
 
-  const forward = (type: string) => (raw: MessageEvent<string>) => {
+  const forward = () => (raw: MessageEvent<string>) => {
     try {
       const event = JSON.parse(raw.data) as LiveEvent
-      lastEventId = event.id
       for (const handler of handlers) handler(event)
     } catch {
       /* ignore malformed frames */
@@ -36,7 +42,7 @@ function ensureConnection(): void {
   }
 
   for (const type of ['activity', 'inspection.created', 'inspection.updated', 'inspection.submitted', 'issue.created', 'issue.updated']) {
-    source.addEventListener(type, forward(type) as EventListener)
+    source.addEventListener(type, forward() as EventListener)
   }
 
   source.onerror = () => {
@@ -44,7 +50,6 @@ function ensureConnection(): void {
     // subscriber can build a fresh one if the browser gives up.
     if (source?.readyState === EventSource.CLOSED) {
       source = null
-      lastEventId = 0
     }
   }
 }
@@ -54,14 +59,18 @@ function releaseConnection(): void {
   if (refCount === 0) {
     source?.close()
     source = null
+    sourceTenant = null
   }
 }
 
 export function useLiveEvents(onEvent: Handler, types?: string[]): { connected: boolean } {
   const queryClient = useQueryClient()
   const [connected, setConnected] = useState(false)
+  const [tenantVersion, setTenantVersion] = useState(0)
   const handlerRef = useRef(onEvent)
   handlerRef.current = onEvent
+
+  useEffect(() => subscribeTenant(() => setTenantVersion((v) => v + 1)), [])
 
   useEffect(() => {
     refCount += 1
@@ -85,25 +94,24 @@ export function useLiveEvents(onEvent: Handler, types?: string[]): { connected: 
     }
 
     handlers.add(handler)
+    const activeSource = source
     const onOpen = () => setConnected(true)
     const onErr = () => setConnected(false)
-    source?.addEventListener('open', onOpen)
-    source?.addEventListener('error', onErr)
-    if (source?.readyState === EventSource.OPEN) setConnected(true)
+    activeSource?.addEventListener('open', onOpen)
+    activeSource?.addEventListener('error', onErr)
+    if (activeSource?.readyState === EventSource.OPEN) setConnected(true)
 
     return () => {
       handlers.delete(handler)
-      source?.removeEventListener('open', onOpen)
-      source?.removeEventListener('error', onErr)
+      activeSource?.removeEventListener('open', onOpen)
+      activeSource?.removeEventListener('error', onErr)
       releaseConnection()
     }
-    // queryClient is stable; re-subscribing on it would tear down the socket
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryClient])
+  }, [queryClient, tenantVersion])
 
   useEffect(() => {
     if (!types || types.length === 0) return
-    // The filter is applied in the caller; this keeps the signature stable.
   }, [types])
 
   return { connected }

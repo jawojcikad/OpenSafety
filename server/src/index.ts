@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { secureHeaders } from 'hono/secure-headers'
 import { timing } from 'hono/timing'
-import { describeEnv, env } from './env'
+import { env } from './env'
 import { onError, notFound } from './middleware/error'
 import { ApiError } from './lib/errors'
 import { newId } from './lib/ids'
@@ -94,7 +94,7 @@ export function createApp(): Hono<AppEnv> {
       origin: (origin) => (origin ? env.corsOrigins.includes(origin) ? origin : null : origin),
       credentials: true,
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Content-Type', 'Last-Event-ID'],
+      allowHeaders: ['Content-Type', 'Authorization', 'X-Org-Slug', 'Accept-Language', 'Last-Event-ID', 'X-Request-Id'],
       exposeHeaders: ['Content-Disposition', 'X-Request-Id'],
       maxAge: 600,
     }),
@@ -112,10 +112,10 @@ export function createApp(): Hono<AppEnv> {
   app.onError(onError)
   app.notFound(notFound)
 
-  app.get('/api/health', (c) =>
-    c.json({ ok: true, service: 'opensafety', version: '1.0.0', time: new Date().toISOString() }),
+  // Public client capability summary — never expose filesystem paths or secret state.
+  app.get('/api/config', (c) =>
+    c.json({ service: 'opensafety', version: '1.1.0', features: { offline: true, sse: true, qr: true } }),
   )
-  app.get('/api/config', (c) => c.json({ env: describeEnv(), features: { offline: true, sse: true, qr: true } }))
 
   app.route('/api/auth', authRoutes)
   app.route('/api/organizations', organizationsRoutes)
@@ -144,11 +144,14 @@ export function createApp(): Hono<AppEnv> {
   app.all('/api/*', (c) => {
     throw new ApiError(404, `No route for ${c.req.method} ${c.req.path}`)
   })
+  app.all('/scim/*', (c) => {
+    throw new ApiError(404, `No SCIM route for ${c.req.method} ${c.req.path}`)
+  })
 
   // Production: serve the built SPA (and let the router handle deep links).
   if (existsSync(env.webDist)) {
     app.get('*', async (c, next) => {
-      if (c.req.path.startsWith('/api/')) return next()
+      if (c.req.path.startsWith('/api/') || c.req.path.startsWith('/scim/')) return next()
 
       // Real files win: hashed assets, the service worker, the manifest, icons.
       const staticFile = await tryServeStatic(c)

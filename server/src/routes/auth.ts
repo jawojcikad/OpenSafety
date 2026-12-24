@@ -68,18 +68,18 @@ auth.post('/bootstrap', loginLimiter, async (c) => {
     locale: 'en',
     timezone: 'UTC',
     prefs: null,
-    isPlatformAdmin: false,
+    isPlatformAdmin: true,
     externalId: null,
     failedLogins: 0,
     lockedUntil: null,
-    lastLoginIp: null,
+    lastLoginIp: requestMeta(c).ip,
     lastLoginAt: new Date(),
     createdAt: new Date(),
   }
   await db.insert(users).values(user)
   await upsertMembership({ orgId: org.id, userId: user.id, role: 'admin', status: 'active' })
 
-  await issueSession(c, user, { ...requestMeta(c), orgId: org.id })
+  await issueSession(c, user, { ...requestMeta(c), orgId: org.id, mfaVerified: false })
   record({
     userId: user.id,
     actorName: user.name,
@@ -97,11 +97,30 @@ auth.post('/bootstrap', loginLimiter, async (c) => {
 auth.post('/login', loginLimiter, async (c) => {
   const body = validate(loginSchema, await c.req.json())
 
+  const MAX_FAILED_LOGINS = 10
+  const LOCKOUT_MS = 15 * 60_000
+
   const [user] = await db.select().from(users).where(eq(users.email, body.email)).limit(1)
   // Always run a verification to keep the response time constant.
   const ok = await verifyPassword(body.password, user?.passwordHash ?? 'scrypt$AAAA$AAAA')
 
-  if (!user || !ok) throw unauthorized('Email or password is incorrect')
+  if (user?.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+    throw unauthorized('Account temporarily locked after too many failed attempts — try again later')
+  }
+
+  if (!user || !ok) {
+    if (user) {
+      const nextFailures = (user.failedLogins ?? 0) + 1
+      await db
+        .update(users)
+        .set({
+          failedLogins: nextFailures,
+          lockedUntil: nextFailures >= MAX_FAILED_LOGINS ? new Date(Date.now() + LOCKOUT_MS) : null,
+        })
+        .where(eq(users.id, user.id))
+    }
+    throw unauthorized('Email or password is incorrect')
+  }
   if (!user.isActive) throw unauthorized('This account has been deactivated')
 
   // Land in the caller's primary instance and keep the session bound to it.
@@ -111,14 +130,22 @@ auth.post('/login', loginLimiter, async (c) => {
 
   // An instance that mandates a second factor hands out a *limited* session:
   // the API refuses everything outside the MFA flow until the code is proven.
+  // The session itself records `mfaVerified: false` until a second factor is
+  // actually verified, so switching later into another instance that requires
+  // MFA still enforces the challenge.
   const mfaRequired = org ? mfaRequiredFor(org) : false
   const mfaEnrolled = await hasEnabledFactor(user.id)
+  const meta = requestMeta(c)
+  const now = new Date()
 
-  await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id))
-  await issueSession(c, { ...user, lastLoginAt: new Date() }, {
-    ...requestMeta(c),
+  await db
+    .update(users)
+    .set({ lastLoginAt: now, lastLoginIp: meta.ip, failedLogins: 0, lockedUntil: null })
+    .where(eq(users.id, user.id))
+  await issueSession(c, { ...user, lastLoginAt: now }, {
+    ...meta,
     orgId,
-    mfaVerified: !mfaRequired,
+    mfaVerified: false,
   })
   record({
     userId: user.id,
@@ -129,11 +156,11 @@ auth.post('/login', loginLimiter, async (c) => {
     entity: 'user',
     entityId: user.id,
     summary: `${user.name} signed in`,
-    ip: requestMeta(c).ip,
+    ip: meta.ip,
   })
 
   return c.json({
-    user: serializeUser({ ...user, lastLoginAt: new Date() }),
+    user: serializeUser({ ...user, lastLoginAt: now }),
     // The client routes to the challenge screen on `mfaRequired && !mfaEnrolled`
     // (enrol) or `mfaRequired && mfaEnrolled` (prompt for a code).
     mfaRequired,

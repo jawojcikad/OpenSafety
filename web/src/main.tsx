@@ -62,7 +62,7 @@ function Protected({
   if (adminOnly && user?.role !== 'admin') {
     return <Navigate to="/" replace />
   }
-  if (managerOnly && user?.role === 'inspector') {
+  if (managerOnly && user?.role !== 'admin' && user?.role !== 'manager') {
     return <Navigate to="/" replace />
   }
   if (platformAdminOnly && !user?.isPlatformAdmin) {

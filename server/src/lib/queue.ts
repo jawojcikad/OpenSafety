@@ -1,5 +1,5 @@
 import { and, eq, inArray, lte, sql } from 'drizzle-orm'
-import { db } from '../db/client'
+import { db, driver } from '../db/client'
 import { jobs, type JobKind } from '../db/schema'
 import { newId } from './ids'
 
@@ -68,15 +68,24 @@ export async function enqueueJob(input: {
 /**
  * Atomically takes the next due job, or null when the queue is empty.
  *
- * The claim is a single UPDATE whose WHERE clause contains the SELECT of the
- * winning row, so two workers can never claim the same job. The statement is
- * written in plain SQL because this is the one place where the dialect matters,
- * and `UPDATE ... WHERE id = (SELECT ... LIMIT 1) RETURNING *` is valid on both
- * SQLite (3.35+) and PostgreSQL.
+ * Uses `FOR UPDATE SKIP LOCKED` on PostgreSQL so concurrent workers never block
+ * each other, and an atomic `UPDATE ... WHERE id = (SELECT ... LIMIT 1) RETURNING *`
+ * on SQLite. Uses Drizzle's typed `lte(jobs.runAt, now)` so timestamp units
+ * (seconds on SQLite, timestamptz on PostgreSQL) match on both engines.
  */
 export async function claimJob(workerId: string): Promise<JobRow | null> {
   const now = new Date()
   const staleBefore = new Date(now.getTime() - 10 * 60_000)
+
+  // Recover jobs whose worker crashed *before* claiming so a lone stale job
+  // does not sit stuck forever when no new jobs arrive.
+  await db
+    .update(jobs)
+    .set({ status: 'pending', lockedBy: null, lockedAt: null, updatedAt: now })
+    .where(and(eq(jobs.status, 'running'), lte(jobs.lockedAt, staleBefore)))
+
+  const lockClause = driver === 'postgres' ? sql` for update skip locked` : sql``
+  const dueThreshold = driver === 'postgres' ? now : Math.floor(now.getTime() / 1000)
 
   const rows = await db
     .update(jobs)
@@ -84,23 +93,14 @@ export async function claimJob(workerId: string): Promise<JobRow | null> {
     .where(
       sql`${jobs.id} = (
         select id from jobs
-        where status = 'pending' and run_at <= ${now.getTime()}
+        where status = 'pending' and run_at <= ${dueThreshold}
         order by priority asc, run_at asc
-        limit 1
+        limit 1${lockClause}
       )`,
     )
     .returning()
 
-  const claimed = rows[0] as JobRow | undefined
-  if (!claimed) return null
-
-  // Jobs whose worker crashed are returned to the pool on the next sweep.
-  await db
-    .update(jobs)
-    .set({ status: 'pending', lockedBy: null, lockedAt: null, updatedAt: new Date() })
-    .where(and(eq(jobs.status, 'running'), lte(jobs.lockedAt, staleBefore)))
-
-  return claimed
+  return (rows[0] as JobRow | undefined) ?? null
 }
 
 export async function completeJob(id: string, result?: Record<string, unknown>): Promise<void> {

@@ -1,15 +1,17 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { and, asc, count, eq, like, or, type SQL } from 'drizzle-orm'
+import { and, asc, count, eq, ne, or, type SQL } from 'drizzle-orm'
 import { db } from '../db/client'
+import { containsInsensitive } from '../db/dialect'
 import { ORG_MEMBERSHIP_ROLES, memberships, users, type MembershipRole, type Role } from '../db/schema'
 import { hashPassword, passwordProblems } from '../lib/password'
-import { badRequest, conflict, notFound, validate } from '../lib/errors'
+import { badRequest, conflict, forbidden, notFound, validate } from '../lib/errors'
 import { record } from '../lib/audit'
 import { hueFromString, newId } from '../lib/ids'
 import { serializeUser } from '../lib/serialize'
 import { upsertMembership } from '../lib/tenancy'
-import { requireAuth, requireRole } from '../middleware/auth'
+import { emitWebhookEvent } from '../lib/webhooks'
+import { requireAuth, requirePermission } from '../middleware/auth'
 import type { AppEnv } from '../types'
 
 const routes = new Hono<AppEnv>()
@@ -40,7 +42,7 @@ const patchSchema = z.object({
  * `users` stays global on purpose (one identity can belong to many instances),
  * so authorisation always reads the membership, never `users.role`.
  */
-routes.use('*', requireAuth, requireRole('admin', 'manager'))
+routes.use('*', requireAuth, requirePermission('member:read'))
 
 interface RosterRow {
   membership: typeof memberships.$inferSelect
@@ -82,8 +84,7 @@ routes.get('/', async (c) => {
 
   const filters: SQL[] = []
   if (search) {
-    const pattern = `%${search}%`
-    filters.push(or(like(users.name, pattern), like(users.email, pattern))!)
+    filters.push(or(containsInsensitive(users.name, search), containsInsensitive(users.email, search))!)
   }
   if (role && (ORG_MEMBERSHIP_ROLES as readonly string[]).includes(role)) {
     filters.push(eq(memberships.role, role as MembershipRole))
@@ -93,13 +94,24 @@ routes.get('/', async (c) => {
   return c.json({ users: rows.map(serializeRosterRow) })
 })
 
-routes.post('/', requireRole('admin'), async (c) => {
+routes.post('/', requirePermission('member:invite'), async (c) => {
   const body = validate(createSchema, await c.req.json())
-  const orgId = c.get('org').id
+  const org = c.get('org')
+  const orgId = org.id
   const actor = c.get('user')
 
   const problems = passwordProblems(body.password)
   if (problems.length > 0) throw badRequest(`Password needs ${problems.join(', ')}`)
+
+  if (org.limits.seats > 0 && !actor.isPlatformAdmin) {
+    const [{ value: seats } = { value: 0 }] = await db
+      .select({ value: count() })
+      .from(memberships)
+      .where(and(eq(memberships.orgId, orgId), eq(memberships.status, 'active')))
+    if ((seats ?? 0) >= org.limits.seats) {
+      throw conflict(`Seat limit reached (${org.limits.seats}) — upgrade the plan to add more people`)
+    }
+  }
 
   // Identities are global, so the address must be free system-wide.
   const [existing] = await db.select({ id: users.id }).from(users).where(eq(users.email, body.email)).limit(1)
@@ -152,11 +164,13 @@ routes.post('/', requireRole('admin'), async (c) => {
     meta: { membershipId },
   })
 
+  emitWebhookEvent(orgId, 'member.added', { membershipId, userId: row.id, email: row.email, role: body.role })
+
   const [membership] = await db.select().from(memberships).where(eq(memberships.id, membershipId)).limit(1)
   return c.json({ user: serializeRosterRow({ membership: membership!, user: row }) }, 201)
 })
 
-routes.patch('/:id', requireRole('admin'), async (c) => {
+routes.patch('/:id', requirePermission('member:manage'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const body = validate(patchSchema, await c.req.json())
@@ -193,24 +207,46 @@ routes.patch('/:id', requireRole('admin'), async (c) => {
     if ((admins?.value ?? 0) <= 1) throw badRequest('At least one active administrator is required')
   }
 
-  const patch: Record<string, unknown> = {}
-  if (body.name !== undefined) patch.name = body.name
-  if (body.jobTitle !== undefined) patch.jobTitle = body.jobTitle
-  if (body.phone !== undefined) patch.phone = body.phone
-  if (body.password !== undefined) {
-    const problems = passwordProblems(body.password)
-    if (problems.length > 0) throw badRequest(`Password needs ${problems.join(', ')}`)
-    patch.passwordHash = await hashPassword(body.password)
+  // Protect shared/global identities across tenants: an admin of one instance
+  // cannot reset the password or globally disable an account belonging to
+  // another instance (or a platform operator).
+  const [{ value: otherMemberships } = { value: 0 }] = await db
+    .select({ value: count() })
+    .from(memberships)
+    .where(and(eq(memberships.userId, id), ne(memberships.orgId, orgId), eq(memberships.status, 'active')))
+  const sharedAccount = (otherMemberships ?? 0) > 0 || target.user.isPlatformAdmin
+  const canEditIdentity = actor.isPlatformAdmin || !sharedAccount
+
+  if (!canEditIdentity && (body.password !== undefined || body.name !== undefined)) {
+    throw forbidden('Only a platform administrator can change credentials of a multi-instance account')
   }
-  // Sign-in is an identity-level switch; role is an instance-level one.
-  if (body.isActive !== undefined) patch.isActive = body.isActive
+
+  const patch: Record<string, unknown> = {}
+  if (canEditIdentity) {
+    if (body.name !== undefined) patch.name = body.name
+    if (body.jobTitle !== undefined) patch.jobTitle = body.jobTitle
+    if (body.phone !== undefined) patch.phone = body.phone
+    if (body.password !== undefined) {
+      const problems = passwordProblems(body.password)
+      if (problems.length > 0) throw badRequest(`Password needs ${problems.join(', ')}`)
+      patch.passwordHash = await hashPassword(body.password)
+    }
+    if (body.isActive !== undefined) patch.isActive = body.isActive
+  }
 
   if (Object.keys(patch).length > 0) {
     await db.update(users).set(patch).where(eq(users.id, id))
   }
 
+  const membershipPatch: Record<string, unknown> = {}
   if (body.role !== undefined && body.role !== target.membership.role) {
-    await db.update(memberships).set({ role: body.role }).where(eq(memberships.id, target.membership.id))
+    membershipPatch.role = body.role
+  }
+  if (body.isActive !== undefined) {
+    membershipPatch.status = body.isActive ? 'active' : 'disabled'
+  }
+  if (Object.keys(membershipPatch).length > 0) {
+    await db.update(memberships).set(membershipPatch).where(eq(memberships.id, target.membership.id))
   }
 
   const [updatedMembership] = await db

@@ -15,7 +15,9 @@ import { assertDialect, describeEngine, setDialect, supports } from './dialect'
 import * as sqliteSchema from './schema.sqlite'
 import * as pgSchema from './schema.pg'
 
-ensureRuntimeDirs()
+if (env.dbDriver === 'sqlite') {
+  ensureRuntimeDirs()
+}
 setDialect(assertDialect(env.dbDriver))
 
 /**
@@ -35,11 +37,15 @@ types.setTypeParser(types.builtins.NUMERIC, (value) => Number(value))
  * SQLite — embedded, zero-ops, ideal for a single site or on-premise
  * ------------------------------------------------------------------ */
 
-export const sqlite = new SqliteDatabase(env.databasePath, { create: true })
-sqlite.exec('PRAGMA journal_mode = WAL;')
-sqlite.exec('PRAGMA foreign_keys = ON;')
-sqlite.exec('PRAGMA busy_timeout = 5000;')
-sqlite.exec('PRAGMA synchronous = NORMAL;')
+export const sqlite: SqliteDatabase | null =
+  env.dbDriver === 'sqlite' ? new SqliteDatabase(env.databasePath, { create: true }) : null
+
+if (sqlite) {
+  sqlite.exec('PRAGMA journal_mode = WAL;')
+  sqlite.exec('PRAGMA foreign_keys = ON;')
+  sqlite.exec('PRAGMA busy_timeout = 5000;')
+  sqlite.exec('PRAGMA synchronous = NORMAL;')
+}
 
 /** `LOG_SQL=1` prints every statement with its bound parameters. */
 const sqlLogger = env.logSql
@@ -49,7 +55,9 @@ const sqlLogger = env.logSql
     }
   : undefined
 
-const sqliteDb = drizzleSqlite(sqlite, { schema: sqliteSchema, logger: sqlLogger })
+const sqliteDb = sqlite
+  ? drizzleSqlite(sqlite, { schema: sqliteSchema, logger: sqlLogger })
+  : (null as unknown as ReturnType<typeof drizzleSqlite>)
 
 /* ------------------------------------------------------------------ *
  * PostgreSQL — pooled, replica-aware, what cloud deployments use
@@ -107,7 +115,7 @@ export const capabilities = {
 }
 
 export async function closeDatabase(): Promise<void> {
-  sqlite.close()
+  sqlite?.close()
   await pool?.end().catch(() => {})
   await replicaPool?.end().catch(() => {})
 }
@@ -123,12 +131,12 @@ export async function pingDatabase(): Promise<void> {
     }
     return
   }
-  sqlite.query('select 1').get()
+  sqlite!.query('select 1').get()
 }
 
 /** WAL checkpoint (SQLite only); a no-op on PostgreSQL where WAL is managed by the server. */
 export function checkpoint(): void {
-  if (env.dbDriver !== 'sqlite') return
+  if (env.dbDriver !== 'sqlite' || !sqlite) return
   try {
     sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE);')
   } catch {

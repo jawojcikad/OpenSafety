@@ -36,6 +36,12 @@ function check(label: string, condition: boolean, detail?: unknown): void {
   }
 }
 
+// Checkpoint WAL so the copied file contains every committed audit row.
+{
+  const srcDb = new Database(source)
+  srcDb.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+  srcDb.close()
+}
 cpSync(source, scratch)
 
 // Imported dynamically, and only once: ES module `import` statements are
@@ -44,20 +50,24 @@ cpSync(source, scratch)
 const { verifyChain } = await import('../src/lib/audit')
 
 const raw = new Database(scratch)
-const target = raw.query('SELECT id, seq FROM audit_log WHERE chain_version = 2 ORDER BY seq DESC LIMIT 1').get() as
-  | { id: string; seq: number }
-  | null
+const defaultOrg = raw.query("SELECT id FROM organizations WHERE slug = 'default' LIMIT 1").get() as {
+  id: string
+} | null
+const orgId = defaultOrg?.id ?? 'org_default'
+const target = raw
+  .query('SELECT id, seq FROM audit_log WHERE org_id = ? AND chain_version = 2 ORDER BY seq DESC LIMIT 1')
+  .get(orgId) as { id: string; seq: number } | null
 
 console.log('\nAudit chain tamper evidence\n')
 
 if (!target) {
   check('a version-2 audit row exists to tamper with', false, 'run the seed first')
 } else {
-  const clean = await verifyChain('org_default')
+  const clean = await verifyChain(orgId)
   check(
     `the untouched chain verifies (${clean.checked} entries, mixed hash versions)`,
     clean.ok,
-    clean.brokenAt,
+    clean.brokenAt ? JSON.stringify(clean.brokenAt) : undefined,
   )
 
   /**
@@ -70,7 +80,7 @@ if (!target) {
     }
     raw.run(`UPDATE audit_log SET ${column} = ? WHERE id = ?`, [forged, target.id])
 
-    const result = await verifyChain('org_default')
+    const result = await verifyChain(orgId)
     const caughtAtRow = !result.ok && result.brokenAt?.seq === target.seq
     check(
       `rewriting ${label} is detected at seq ${target.seq}`,
@@ -80,8 +90,12 @@ if (!target) {
 
     // Put it back, and prove the chain is whole again.
     raw.run(`UPDATE audit_log SET ${column} = ? WHERE id = ?`, [before.value as string, target.id])
-    const restored = await verifyChain('org_default')
-    check(`the chain verifies again after ${label} is restored`, restored.ok, restored.brokenAt)
+    const restored = await verifyChain(orgId)
+    check(
+      `the chain verifies again after ${label} is restored`,
+      restored.ok,
+      restored.brokenAt ? JSON.stringify(restored.brokenAt) : undefined,
+    )
   }
 
   console.log('')
@@ -98,12 +112,12 @@ if (!target) {
 
   // A *middle* row: every later entry points at a hash that no longer exists.
   cpSync(source, scratch)
-  const middle = raw.query('SELECT id, seq FROM audit_log WHERE chain_version = 2 ORDER BY seq DESC LIMIT 1 OFFSET 1').get() as
-    | { id: string; seq: number }
-    | null
+  const middle = raw
+    .query('SELECT id, seq FROM audit_log WHERE org_id = ? AND chain_version = 2 ORDER BY seq DESC LIMIT 1 OFFSET 1')
+    .get(orgId) as { id: string; seq: number } | null
   if (middle) {
     raw.run('DELETE FROM audit_log WHERE id = ?', [middle.id])
-    const afterDelete = await verifyChain('org_default')
+    const afterDelete = await verifyChain(orgId)
     check(
       `deleting an entry from the middle breaks the chain at seq ${middle.seq}`,
       !afterDelete.ok && afterDelete.brokenAt?.seq === middle.seq + 1,
@@ -116,14 +130,14 @@ if (!target) {
   // "the newest entries were deleted" is exactly the question an auditor asks.
   cpSync(source, scratch)
   const oldest = raw
-    .query('SELECT id, seq FROM audit_log WHERE chain_version = 2 ORDER BY seq ASC LIMIT 1')
-    .get() as { id: string; seq: number } | null
+    .query('SELECT id, seq FROM audit_log WHERE org_id = ? AND chain_version = 2 ORDER BY seq ASC LIMIT 1')
+    .get(orgId) as { id: string; seq: number } | null
   const newest = raw
-    .query('SELECT id, seq FROM audit_log WHERE chain_version = 2 ORDER BY seq DESC LIMIT 1')
-    .get() as { id: string; seq: number } | null
+    .query('SELECT id, seq FROM audit_log WHERE org_id = ? AND chain_version = 2 ORDER BY seq DESC LIMIT 1')
+    .get(orgId) as { id: string; seq: number } | null
   if (newest && raw.query('SELECT count(*) AS n FROM audit_log').get() && oldest) {
-    raw.run('DELETE FROM audit_log WHERE seq >= ?', [newest.seq])
-    const afterTruncate = await verifyChain('org_default')
+    raw.run('DELETE FROM audit_log WHERE org_id = ? AND seq >= ?', [orgId, newest.seq])
+    const afterTruncate = await verifyChain(orgId)
     check(
       'truncating the newest entries is the known blind spot of a hash chain',
       afterTruncate.ok,

@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Typecheck, security checks, build & E2E
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: opensafety
+          POSTGRES_PASSWORD: opensafety
+          POSTGRES_DB: opensafety
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 56379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck (server + web + docs)
+        run: |
+          bun run typecheck
+          bun run check:docs
+
+      - name: Audit i18n keys (5 locales)
+        run: bun run check:i18n
+
+      - name: Unit & security checks (SSRF guard + TOTP)
+        run: |
+          bun run check:url-guard
+          bun run check:totp
+
+      - name: Reset SQLite database & verify tamper-evident audit chain
+        run: |
+          bun run db:reset
+          bun run check:audit-chain
+
+      - name: End-to-end DB matrix (SQLite + PostgreSQL)
+        env:
+          POSTGRES_URL: postgres://opensafety:opensafety@127.0.0.1:55432/opensafety
+        run: bun run db:matrix
+
+      - name: Redis client & multi-node scale check
+        env:
+          REDIS_URL: redis://127.0.0.1:56379
+        run: |
+          bun run check:redis
+          bun run check:scale
+
+      - name: Build production web app & docs
+        run: |
+          bun run build
+          bun run docs:build

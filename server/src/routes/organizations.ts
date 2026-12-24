@@ -24,7 +24,8 @@ import {
   requireOrgById,
   upsertMembership,
 } from '../lib/tenancy'
-import { ROLE_PERMISSIONS, sanitisePermissions } from '../lib/permissions'
+import { canGrant, RESERVED_PERMISSIONS, ROLE_PERMISSIONS, sanitisePermissions } from '../lib/permissions'
+import { emitWebhookEvent } from '../lib/webhooks'
 import { requireAuth, requirePermission } from '../middleware/tenancy'
 import { hashPassword, passwordProblems } from '../lib/password'
 import { hueFromString } from '../lib/ids'
@@ -131,7 +132,7 @@ routes.patch('/current', requirePermission('org:manage'), async (c) => {
   await db.update(organizations).set(patch).where(eq(organizations.id, org.id))
   const updated = await requireOrgById(org.id)
 
-  recordSync({
+  await recordSync({
     userId: c.get('user').id,
     actorName: c.get('user').name,
     orgId: org.id,
@@ -140,6 +141,11 @@ routes.patch('/current', requirePermission('org:manage'), async (c) => {
     entityId: org.id,
     summary: `${c.get('user').name} updated instance settings`,
     meta: { fields: Object.keys(patch).filter((key) => key !== 'updatedAt') },
+  })
+  emitWebhookEvent(org.id, 'org.updated', {
+    id: org.id,
+    slug: updated.slug,
+    fields: Object.keys(patch).filter((key) => key !== 'updatedAt'),
   })
 
   return c.json({ org: updated })
@@ -239,20 +245,40 @@ routes.post('/current/members', requirePermission('member:invite'), async (c) =>
     await c.req.json(),
   )
 
+  if (body.roleId) {
+    const [customRole] = await db
+      .select({ id: rolesTable.id })
+      .from(rolesTable)
+      .where(and(eq(rolesTable.id, body.roleId), eq(rolesTable.orgId, org.id)))
+      .limit(1)
+    if (!customRole) throw notFound('Custom role not found in this instance')
+  }
+
   const [existingUser] = await db.select().from(users).where(eq(users.email, body.email)).limit(1)
   let userId = existingUser?.id
 
-  if (!userId) {
-    if (org.limits.seats > 0) {
-      const [{ value: seats }] = await db
-        .select({ value: count() })
-        .from(memberships)
-        .where(and(eq(memberships.orgId, org.id), eq(memberships.status, 'active')))
-      if ((seats ?? 0) >= org.limits.seats) {
-        throw conflict(`Seat limit reached (${org.limits.seats}) — upgrade the plan to invite more people`)
-      }
-    }
+  // Check seat limit whenever this adds a new active seat (for either new or existing users).
+  const alreadyActiveMember = userId
+    ? (
+        await db
+          .select({ id: memberships.id })
+          .from(memberships)
+          .where(and(eq(memberships.orgId, org.id), eq(memberships.userId, userId), eq(memberships.status, 'active')))
+          .limit(1)
+      ).length > 0
+    : false
 
+  if (!alreadyActiveMember && org.limits.seats > 0) {
+    const [{ value: seats }] = await db
+      .select({ value: count() })
+      .from(memberships)
+      .where(and(eq(memberships.orgId, org.id), eq(memberships.status, 'active')))
+    if ((seats ?? 0) >= org.limits.seats) {
+      throw conflict(`Seat limit reached (${org.limits.seats}) — upgrade the plan to invite more people`)
+    }
+  }
+
+  if (!userId) {
     const problems = body.password ? passwordProblems(body.password) : ['a temporary password']
     if (body.password && problems.length > 0) throw badRequest(`Password needs ${problems.join(', ')}`)
 
@@ -298,6 +324,7 @@ routes.post('/current/members', requirePermission('member:invite'), async (c) =>
     entityId: membershipId,
     summary: `${actor.name} added ${body.email} to the instance as ${body.role}`,
   })
+  emitWebhookEvent(org.id, 'member.added', { membershipId, userId, email: body.email, role: body.role })
 
   return c.json({ membershipId, userId }, 201)
 })
@@ -337,6 +364,15 @@ routes.patch('/current/members/:userId', requirePermission('member:manage'), asy
     }
   }
 
+  if (body.roleId) {
+    const [customRole] = await db
+      .select({ id: rolesTable.id })
+      .from(rolesTable)
+      .where(and(eq(rolesTable.id, body.roleId), eq(rolesTable.orgId, org.id)))
+      .limit(1)
+    if (!customRole) throw notFound('Custom role not found in this instance')
+  }
+
   await db
     .update(memberships)
     .set({
@@ -347,7 +383,7 @@ routes.patch('/current/members/:userId', requirePermission('member:manage'), asy
     })
     .where(eq(memberships.id, row.id))
 
-  recordSync({
+  await recordSync({
     userId: actor.id,
     actorName: actor.name,
     orgId: org.id,
@@ -398,7 +434,15 @@ routes.post('/current/roles', requirePermission('role:manage'), async (c) => {
     await c.req.json(),
   )
 
-  const permissions = sanitisePermissions(body.permissions)
+  const requested = sanitisePermissions(body.permissions)
+  const disallowed = requested.filter(
+    (permission) =>
+      RESERVED_PERMISSIONS.includes(permission) && !actor.isPlatformAdmin && !canGrant(actor.permissions, permission),
+  )
+  if (disallowed.length > 0) {
+    throw badRequest(`Reserved permissions cannot be granted to a custom role: ${disallowed.join(', ')}`)
+  }
+  const permissions = requested
   const slug = normaliseSlug(body.name)
   const id = newId('role')
   await db.insert(rolesTable).values({
@@ -412,7 +456,7 @@ routes.post('/current/roles', requirePermission('role:manage'), async (c) => {
     createdAt: new Date(),
   })
 
-  recordSync({
+  await recordSync({
     userId: actor.id,
     actorName: actor.name,
     orgId: org.id,
@@ -427,6 +471,7 @@ routes.post('/current/roles', requirePermission('role:manage'), async (c) => {
 
 routes.patch('/current/roles/:id', requirePermission('role:manage'), async (c) => {
   const org = c.get('org')
+  const actor = c.get('user')
   const id = c.req.param('id')
   const body = validate(
     z.object({
@@ -444,12 +489,25 @@ routes.patch('/current/roles/:id', requirePermission('role:manage'), async (c) =
     .limit(1)
   if (!row) throw notFound('Role not found in this instance')
 
+  let nextPermissions = row.permissions
+  if (body.permissions) {
+    const requested = sanitisePermissions(body.permissions)
+    const disallowed = requested.filter(
+      (permission) =>
+        RESERVED_PERMISSIONS.includes(permission) && !actor.isPlatformAdmin && !canGrant(actor.permissions, permission),
+    )
+    if (disallowed.length > 0) {
+      throw badRequest(`Reserved permissions cannot be granted to a custom role: ${disallowed.join(', ')}`)
+    }
+    nextPermissions = requested
+  }
+
   await db
     .update(rolesTable)
     .set({
       name: body.name ?? row.name,
       description: body.description !== undefined ? body.description : row.description,
-      permissions: body.permissions ? sanitisePermissions(body.permissions) : row.permissions,
+      permissions: nextPermissions,
     })
     .where(eq(rolesTable.id, id))
 
@@ -482,7 +540,12 @@ routes.delete('/current/roles/:id', requirePermission('role:manage'), async (c) 
 
 routes.get('/current/audit/verify', requirePermission('audit:read'), async (c) => {
   const org = c.get('org')
-  return c.json(await verifyChain(org.id))
+  const result = await verifyChain(org.id)
+  return c.json({
+    ...result,
+    entries: result.checked,
+    checkedAt: new Date().toISOString(),
+  })
 })
 
 /* ================================================================== *
@@ -512,7 +575,7 @@ routes.post('/current/export', requirePermission('audit:export'), async (c) => {
     format: body.format,
   })
 
-  recordSync({
+  await recordSync({
     userId: c.get('user').id,
     actorName: c.get('user').name,
     orgId: org.id,

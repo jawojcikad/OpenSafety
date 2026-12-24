@@ -2,13 +2,13 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { z } from 'zod'
-import { and, count, eq } from 'drizzle-orm'
+import { and, count, eq, ne } from 'drizzle-orm'
 import { db } from '../db/client'
 import { memberships, users, type MembershipRole } from '../db/schema'
 import { conflict, validate } from '../lib/errors'
 import { hashPassword } from '../lib/password'
 import { hueFromString, newId, randomToken } from '../lib/ids'
-import { intParam } from '../lib/request'
+import { intParam, requestOrigin } from '../lib/request'
 import { upsertMembership, type TenantContext } from '../lib/tenancy'
 import { ROLE_PERMISSIONS } from '../lib/permissions'
 import { recordSync } from '../lib/audit'
@@ -111,7 +111,7 @@ const scimAuth = createMiddleware<AppEnv>(async (c, next) => {
     jobTitle: principal.user.jobTitle,
     permissions: [...principal.token.scopes],
     membershipId: 'scim',
-    isPlatformAdmin: principal.user.isPlatformAdmin,
+    isPlatformAdmin: false,
     locale: principal.user.locale,
     timezone: principal.user.timezone,
   })
@@ -187,13 +187,13 @@ function scimUser(c: Context<AppEnv>, row: MemberRow) {
       resourceType: 'User',
       created: row.user.createdAt.toISOString(),
       lastModified: (row.membership.lastActiveAt ?? row.user.lastLoginAt ?? row.user.createdAt).toISOString(),
-      location: `${new URL(c.req.url).origin}${SCIM_BASE}/Users/${row.user.id}`,
+      location: `${requestOrigin(c)}${SCIM_BASE}/Users/${row.user.id}`,
     },
   }
 }
 
 function scimGroup(c: Context<AppEnv>, role: string, members: MemberRow[]) {
-  const origin = new URL(c.req.url).origin
+  const origin = requestOrigin(c)
   const created = members.reduce<Date | null>(
     (earliest, row) => (!earliest || row.membership.createdAt < earliest ? row.membership.createdAt : earliest),
     null,
@@ -424,7 +424,7 @@ routes.post('/Users', canProvision, async (c) => {
 
   const row = await memberInOrg(org.id, user.id)
   const resource = scimUser(c, row!)
-  c.header('Location', `${new URL(c.req.url).origin}${SCIM_BASE}/Users/${user.id}`)
+  c.header('Location', `${requestOrigin(c)}${SCIM_BASE}/Users/${user.id}`)
   return c.json(resource, 201)
 })
 
@@ -533,30 +533,45 @@ routes.patch('/Users/:id', canProvision, async (c) => {
     }
   }
 
-  // Renaming the email changes the SCIM userName and must stay unique.
+  // Renaming the email changes the SCIM userName and must stay unique across other accounts.
   let newEmail: string | null = null
   if (fromOperations.userName || body.userName) {
     const nextEmail = fromOperations.userName ?? body.userName!
-    const [clash] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(and(eq(users.email, nextEmail), eq(users.id, id)))
-      .limit(1)
-    if (clash) return scimConflict(c, `userName "${nextEmail}" is already taken`, 'uniqueness')
-    newEmail = nextEmail
+    if (nextEmail !== row.user.email) {
+      const [clash] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.email, nextEmail), ne(users.id, id)))
+        .limit(1)
+      if (clash) return scimConflict(c, `userName "${nextEmail}" is already taken`, 'uniqueness')
+      newEmail = nextEmail
+    }
   }
 
-  if (Object.keys(patch).length > 0 || newEmail) {
-    await db
-      .update(users)
-      .set({
-        ...(patch.name !== undefined ? { name: patch.name } : {}),
-        ...(patch.active !== undefined ? { isActive: patch.active } : {}),
-        ...(patch.externalId !== undefined ? { externalId: patch.externalId } : {}),
-        ...(patch.jobTitle !== undefined ? { jobTitle: patch.jobTitle } : {}),
-        ...(newEmail ? { email: newEmail } : {}),
-      })
-      .where(eq(users.id, id))
+  // Enforce last-admin protection *before* mutating the database.
+  if (patch.active === false) {
+    if (who.userId === id) return scimForbidden(c, 'A service account cannot deactivate its own account')
+    await assertNotLastAdmin(org.id, id)
+  }
+
+  // Only mutate global account active state if this person belongs solely to
+  // this instance and is not a platform operator; otherwise scope to membership.
+  const [{ value: otherOrgs } = { value: 0 }] = await db
+    .select({ value: count() })
+    .from(memberships)
+    .where(and(eq(memberships.userId, id), ne(memberships.orgId, org.id), eq(memberships.status, 'active')))
+  const singleOrgAccount = (otherOrgs ?? 0) === 0 && !row.user.isPlatformAdmin
+
+  const userUpdates: Record<string, unknown> = {}
+  if (singleOrgAccount) {
+    if (patch.name !== undefined) userUpdates.name = patch.name
+    if (patch.active !== undefined) userUpdates.isActive = patch.active
+    if (patch.externalId !== undefined) userUpdates.externalId = patch.externalId
+    if (patch.jobTitle !== undefined) userUpdates.jobTitle = patch.jobTitle
+    if (newEmail) userUpdates.email = newEmail
+  }
+  if (Object.keys(userUpdates).length > 0) {
+    await db.update(users).set(userUpdates).where(eq(users.id, id))
   }
 
   if (patch.active !== undefined) {
@@ -565,8 +580,6 @@ routes.patch('/Users/:id', canProvision, async (c) => {
       .set({ status: patch.active ? 'active' : 'disabled', lastActiveAt: new Date() })
       .where(and(eq(memberships.orgId, org.id), eq(memberships.userId, id)))
   }
-
-  if (patch.active === false) await assertNotLastAdmin(org.id, id)
 
   await recordSync({
     userId: who.userId,
@@ -596,11 +609,18 @@ routes.delete('/Users/:id', canProvision, async (c) => {
   if (who.userId === id) return scimForbidden(c, 'A service account cannot deactivate its own account')
   await assertNotLastAdmin(org.id, id)
 
-  await db.update(users).set({ isActive: false }).where(eq(users.id, id))
   await db
     .update(memberships)
     .set({ status: 'disabled', lastActiveAt: new Date() })
     .where(and(eq(memberships.orgId, org.id), eq(memberships.userId, id)))
+
+  const [{ value: otherActive } = { value: 0 }] = await db
+    .select({ value: count() })
+    .from(memberships)
+    .where(and(eq(memberships.userId, id), ne(memberships.orgId, org.id), eq(memberships.status, 'active')))
+  if ((otherActive ?? 0) === 0 && !row.user.isPlatformAdmin) {
+    await db.update(users).set({ isActive: false }).where(eq(users.id, id))
+  }
 
   await recordSync({
     userId: who.userId,
@@ -666,7 +686,7 @@ function memberIdsFrom(value: unknown): string[] {
   return ids
 }
 
-routes.post('/Groups/:id', canProvision, async (c) => {
+const handleGroupUpdate = async (c: Context<AppEnv>) => {
   const org = c.get('org')
   const who = actor(c)
   const requested = c.req.param('id') ?? ''
@@ -735,7 +755,10 @@ routes.post('/Groups/:id', canProvision, async (c) => {
 
   const rows = await membersOfOrg(org.id, role)
   return c.json(scimGroup(c, role, rows))
-})
+}
+
+routes.post('/Groups/:id', canProvision, handleGroupUpdate)
+routes.patch('/Groups/:id', canProvision, handleGroupUpdate)
 
 /* ------------------------------------------------------------------ *
  * Discovery documents

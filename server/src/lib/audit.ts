@@ -185,15 +185,20 @@ export async function recordSync(input: AuditInput): Promise<void> {
     console.error('[audit] could not allocate a sequence after 5 attempts', input.action)
     return
   }
-  broadcast('activity', {
-    id: null,
-    action: input.action,
-    entity: input.entity,
-    entityId: input.entityId ?? null,
-    summary: input.summary,
-    actorName: input.actorName ?? 'System',
-    at: row.at.toISOString(),
-  })
+  broadcast(
+    'activity',
+    {
+      id: null,
+      orgId: input.orgId ?? null,
+      action: input.action,
+      entity: input.entity,
+      entityId: input.entityId ?? null,
+      summary: input.summary,
+      actorName: input.actorName ?? 'System',
+      at: row.at.toISOString(),
+    },
+    input.orgId ?? null,
+  )
 }
 
 /** Walks an instance's chain and reports the first broken link. */
@@ -258,9 +263,12 @@ export async function reanchorChain(orgId: string | null): Promise<{ relinked: n
   let relinked = 0
 
   for (const row of rows) {
-    const hash = chainHash(row, prev)
-    if (row.hash !== hash || row.prevHash !== prev) {
-      await db.update(auditLog).set({ prevHash: prev, hash }).where(eq(auditLog.id, row.id))
+    const hash = chainHash(row, prev, CHAIN_VERSION)
+    if (row.hash !== hash || row.prevHash !== prev || row.chainVersion !== CHAIN_VERSION) {
+      await db
+        .update(auditLog)
+        .set({ prevHash: prev, hash, chainVersion: CHAIN_VERSION })
+        .where(eq(auditLog.id, row.id))
       relinked += 1
     }
     prev = hash

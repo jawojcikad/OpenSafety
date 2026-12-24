@@ -10,7 +10,7 @@ import { recordSync } from '../lib/audit'
 import { newId, randomToken, sha256 } from '../lib/ids'
 import { findOrgById, membershipFor, type MembershipWithOrg, type TenantContext } from '../lib/tenancy'
 import { RESERVED_PERMISSIONS, sanitisePermissions, type Permission } from '../lib/permissions'
-import { requireAuth, requirePermission } from '../middleware/tenancy'
+import { requireAuth, requireFeature, requirePermission } from '../middleware/tenancy'
 import type { AppEnv, AuthUser } from '../types'
 import type { UserRow } from '../lib/serialize'
 
@@ -133,10 +133,12 @@ export const apiTokenAuth = createMiddleware<AppEnv>(async (c, next) => {
     avatarHue: user.avatarHue,
     jobTitle: user.jobTitle,
     // The token's scopes are the whole authority of the request: a token must
-    // never inherit more than its creator could do, nor grant '*'.
+    // never inherit more than its creator could do, never grant '*', and never
+    // carry platform-operator authority (which is reserved for interactive
+    // platform-admin sessions).
     permissions: [...token.scopes],
     membershipId: membership.membershipId,
-    isPlatformAdmin: user.isPlatformAdmin,
+    isPlatformAdmin: false,
     locale: user.locale || org.locale,
     timezone: user.timezone || org.timezone,
   }
@@ -188,7 +190,7 @@ const GRANTABLE_SCOPES = [
   'scim:provision',
 ] as const
 
-routes.get('/', async (c) => {
+routes.get('/', requirePermission('apikey:read'), async (c) => {
   const org = c.get('org')
   const rows = await db
     .select()
@@ -234,7 +236,7 @@ async function mint(input: MintInput): Promise<{ row: TokenRow; secret: string }
   return { row, secret }
 }
 
-routes.post('/', requirePermission('apitoken:manage'), async (c) => {
+routes.post('/', requirePermission('apitoken:manage'), requireFeature('apiAccess'), async (c) => {
   const org = c.get('org')
   const actor = c.get('user')
   const body = validate(createSchema, await c.req.json())

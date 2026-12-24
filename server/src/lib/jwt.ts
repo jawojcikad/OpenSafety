@@ -45,6 +45,8 @@ export function verifyJwt(token: string, secret: string): JwtClaims | null {
   }
 
   try {
+    const header = JSON.parse(Buffer.from(parts[0]!, 'base64url').toString('utf8')) as { alg?: string }
+    if (header.alg !== 'HS256') return null
     const claims = JSON.parse(Buffer.from(parts[1]!, 'base64url').toString('utf8')) as JwtClaims
     if (typeof claims.exp !== 'number' || claims.exp * 1000 <= Date.now()) return null
     if (typeof claims.sub !== 'string') return null

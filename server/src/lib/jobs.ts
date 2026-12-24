@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { and, eq, inArray, isNotNull, lt, or } from 'drizzle-orm'
 import { db } from '../db/client'
@@ -7,21 +7,28 @@ import { assertUsableUrl } from './url-guard'
 import { decryptSecret } from './secrets'
 import {
   answers,
+  apiTokens,
   auditLog,
   comments,
   inspections,
   issues,
   memberships,
+  mfaFactors,
   organizations,
+  roles,
   schedules,
   sessions,
   sites,
+  ssoConnections,
   templates,
   uploads,
   users,
+  webhookDeliveries,
+  webhooks,
 } from '../db/schema'
 import { env } from '../env'
-import { chainHash, reanchorChain, recordSync, CHAIN_SEED } from './audit'
+import { CHAIN_SEED, CHAIN_VERSION, chainHash, reanchorChain, recordSync } from './audit'
+import { extensionForMime } from '../routes/uploads'
 import { failJob, type JobRow } from './queue'
 import { loadTemplateSnapshot } from '../routes/templates'
 import { nextInspectionCode } from './codes'
@@ -210,6 +217,9 @@ async function deliverWebhook(job: JobRow): Promise<Record<string, unknown>> {
       'X-OpenSafety-Signature': `sha256=${signature}`,
     },
     body,
+    // Do not follow 3xx redirects: a public host redirecting to 169.254.169.254
+    // would bypass the SSRF check above.
+    redirect: 'error',
     signal: AbortSignal.timeout(10_000),
   })
 
@@ -326,6 +336,10 @@ async function materialiseSchedules(job: JobRow): Promise<Record<string, unknown
       // Scoped: the schedule's own instance is the last line of defence, so a
       // corrupted schedule row can never pull another tenant's template.
       const snapshot = await loadTemplateSnapshot(schedule.templateId, schedule.orgId)
+      const inspectorId = schedule.assigneeId ?? schedule.createdBy
+      if (!inspectorId) {
+        throw new Error(`Schedule "${schedule.name}" has neither an assignee nor a creator`)
+      }
       const id = newId('ins')
       const code = await nextInspectionCode()
       await db.insert(inspections).values({
@@ -335,7 +349,7 @@ async function materialiseSchedules(job: JobRow): Promise<Record<string, unknown
         templateId: snapshot.templateId,
         templateVersion: snapshot.templateVersion,
         siteId: schedule.siteId,
-        inspectorId: schedule.assigneeId ?? schedule.createdBy ?? '',
+        inspectorId,
         assigneeId: schedule.assigneeId,
         status: 'draft',
         snapshot,
@@ -380,9 +394,11 @@ async function materialiseSchedules(job: JobRow): Promise<Record<string, unknown
 
       created.push(code)
     } catch (error) {
+      // Advance `nextRunAt` without permanently disabling the schedule so a
+      // transient database hiccup does not silently silence recurring checks.
       await db
         .update(schedules)
-        .set({ nextRunAt: nextOccurrence(schedule, now), active: false, updatedAt: now })
+        .set({ nextRunAt: nextOccurrence(schedule, now), updatedAt: now })
         .where(eq(schedules.id, schedule.id))
       console.error(`[schedule] ${schedule.name} failed:`, error)
     }
@@ -438,18 +454,40 @@ async function purgeOrg(job: JobRow): Promise<Record<string, unknown>> {
   }
 
   const counts: Record<string, number> = {}
+  // Capture upload paths before deleting rows so orphaned blobs are removed too.
+  const uploadRows = await db
+    .select({ id: uploads.id, mime: uploads.mime })
+    .from(uploads)
+    .where(eq(uploads.orgId, orgId))
+
   // Order matters: children before parents, since FKs are enforced.
   counts.comments = (await db.delete(comments).where(eq(comments.orgId, orgId)).returning({ id: comments.id })).length
   counts.issues = (await db.delete(issues).where(eq(issues.orgId, orgId)).returning({ id: issues.id })).length
   counts.answers = (
-    await db.delete(answers).where(inArray(answers.inspectionId, db.select({ id: inspections.id }).from(inspections).where(eq(inspections.orgId, orgId)))).returning({ id: answers.id })
+    await db
+      .delete(answers)
+      .where(inArray(answers.inspectionId, db.select({ id: inspections.id }).from(inspections).where(eq(inspections.orgId, orgId))))
+      .returning({ id: answers.id })
   ).length
   counts.inspections = (await db.delete(inspections).where(eq(inspections.orgId, orgId)).returning({ id: inspections.id })).length
+  counts.schedules = (await db.delete(schedules).where(eq(schedules.orgId, orgId)).returning({ id: schedules.id })).length
   counts.templates = (await db.delete(templates).where(eq(templates.orgId, orgId)).returning({ id: templates.id })).length
   counts.sites = (await db.delete(sites).where(eq(sites.orgId, orgId)).returning({ id: sites.id })).length
   counts.uploads = (await db.delete(uploads).where(eq(uploads.orgId, orgId)).returning({ id: uploads.id })).length
+  counts.webhookDeliveries = (await db.delete(webhookDeliveries).where(eq(webhookDeliveries.orgId, orgId)).returning({ id: webhookDeliveries.id })).length
+  counts.webhooks = (await db.delete(webhooks).where(eq(webhooks.orgId, orgId)).returning({ id: webhooks.id })).length
+  counts.apiTokens = (await db.delete(apiTokens).where(eq(apiTokens.orgId, orgId)).returning({ id: apiTokens.id })).length
+  counts.ssoConnections = (await db.delete(ssoConnections).where(eq(ssoConnections.orgId, orgId)).returning({ id: ssoConnections.id })).length
+  counts.mfaFactors = (await db.delete(mfaFactors).where(eq(mfaFactors.orgId, orgId)).returning({ id: mfaFactors.id })).length
   counts.memberships = (await db.delete(memberships).where(eq(memberships.orgId, orgId)).returning({ id: memberships.id })).length
+  counts.roles = (await db.delete(roles).where(eq(roles.orgId, orgId)).returning({ id: roles.id })).length
   counts.sessions = (await db.delete(sessions).where(eq(sessions.orgId, orgId)).returning({ id: sessions.id })).length
+
+  for (const file of uploadRows) {
+    const ext = extensionForMime(file.mime)
+    const path = join(env.uploadDir, file.id.slice(4, 8), `${file.id}${ext ? `.${ext}` : ''}`)
+    await unlink(path).catch(() => undefined)
+  }
 
   await db.update(organizations).set({ status: 'closed', purgedAt: new Date(), updatedAt: new Date() }).where(eq(organizations.id, orgId))
 
@@ -473,8 +511,11 @@ async function backfillAuditChain(job: JobRow): Promise<Record<string, unknown>>
       continue
     }
     const prev = lastByOrg.get(row.orgId ?? '') ?? CHAIN_SEED
-    const hash = chainHash(row, prev)
-    await db.update(auditLog).set({ prevHash: prev, hash }).where(eq(auditLog.id, row.id))
+    const hash = chainHash(row, prev, CHAIN_VERSION)
+    await db
+      .update(auditLog)
+      .set({ prevHash: prev, hash, chainVersion: CHAIN_VERSION })
+      .where(eq(auditLog.id, row.id))
     lastByOrg.set(row.orgId ?? '', hash)
   }
 

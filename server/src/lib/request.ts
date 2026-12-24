@@ -23,9 +23,31 @@ export function clientIp(c: Context<AppEnv>): string {
     const realIp = c.req.header('x-real-ip')
     if (realIp) return realIp.trim()
   }
-  const socket = (c.env as { server?: { requestIP?: (req: Request) => { address: string } | null } } | undefined)
-    ?.server?.requestIP?.(c.req.raw)
+  type BunServerLike = { requestIP?: (req: Request) => { address: string } | null }
+  const runtimeEnv = c.env as (BunServerLike & { server?: BunServerLike }) | undefined
+  const server = typeof runtimeEnv?.requestIP === 'function' ? runtimeEnv : runtimeEnv?.server
+  const socket = server?.requestIP?.(c.req.raw)
   return socket?.address ?? 'unknown'
+}
+
+export function requestHost(c: Context<AppEnv>): string | undefined {
+  if (env.trustProxy) {
+    const forwarded = c.req.header('x-forwarded-host')
+    if (forwarded) return forwarded.split(',')[0]!.trim()
+  }
+  return c.req.header('host')
+}
+
+export function requestOrigin(c: Context<AppEnv>): string {
+  if (env.publicOrigin) return env.publicOrigin
+  return new URL(c.req.url).origin
+}
+
+export function dateParam(value: string | undefined): Date | null {
+  if (!value) return null
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return null
+  return parsed
 }
 
 export function requestMeta(c: Context<AppEnv>): { ip: string | null; userAgent: string | null } {

@@ -5,7 +5,7 @@ import { db } from '../db/client'
 import { auditLog, inspections, issues, sites, users } from '../db/schema'
 import { countWhereTrue, dateTrunc } from '../db/dialect'
 import { serializeAuditEntry, serializeInspection, serializeIssue } from '../lib/serialize'
-import { requireAuth, requireRole } from '../middleware/auth'
+import { requireAuth, requirePermission } from '../middleware/auth'
 import { subscriberCount } from '../lib/sse'
 import type { AppEnv } from '../types'
 
@@ -22,7 +22,7 @@ const startOfDay = (offsetDays = 0): Date => {
   return date
 }
 
-routes.get('/', async (c) => {
+routes.get('/', requirePermission('report:read'), async (c) => {
   const actor = c.get('user')
   const orgId = c.get('org').id
   const now = new Date()
@@ -217,7 +217,7 @@ routes.get('/', async (c) => {
 })
 
 /** Personal work queue: my open actions, most urgent first. */
-routes.get('/my-actions', requireRole('admin', 'manager', 'inspector'), async (c) => {
+routes.get('/my-actions', requirePermission('issue:read'), async (c) => {
   const actor = c.get('user')
   const orgId = c.get('org').id
   const now = new Date()

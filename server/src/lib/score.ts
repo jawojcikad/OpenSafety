@@ -97,7 +97,10 @@ export function computeScore(
         if (item.critical) hasCriticalFail = true
       }
 
-      if (item.weight > 0) {
+      // Only judged answers (compliant === true | false) contribute to the
+      // weighted compliance denominator; descriptive fields (text, date, photo,
+      // signature) with compliant === null must not penalize the score.
+      if (item.weight > 0 && compliant !== null) {
         maxScore += item.weight
         if (compliant === true) score += item.weight
       }

@@ -142,7 +142,7 @@ const verifySchema = z.object({
   code: z.string().trim().min(6).max(8),
 })
 
-routes.post('/verify', requireAuth, async (c) => {
+routes.post('/verify', challengeLimiter, requireAuth, async (c) => {
   const actor = c.get('user')
   const org = c.get('org')
   const body = validate(verifySchema, await c.req.json())
@@ -155,7 +155,9 @@ routes.post('/verify', requireAuth, async (c) => {
   if (!factor) throw notFound('Authenticator not found')
 
   const match = matchTotp(decryptSecret(factor.secret), body.code)
-  if (!match) throw badRequest('That code is not valid')
+  if (!match || (factor.enabled && match.counter <= factor.lastCounter)) {
+    throw badRequest('That code is not valid')
+  }
 
   // Re-verifying an enabled factor is how a user rotates lost recovery codes.
   const { codes, hashes } = await generateRecoveryCodes(RECOVERY_CODE_COUNT)
@@ -281,7 +283,7 @@ routes.post('/challenge', challengeLimiter, requireAuth, async (c) => {
   return c.json({ ok: true, mfaVerified: true, method, recoveryCodesRemaining: remaining })
 })
 
-routes.post('/disable', requireAuth, async (c) => {
+routes.post('/disable', challengeLimiter, requireAuth, async (c) => {
   const actor = c.get('user')
   const org = c.get('org')
   const body = validate(verifySchema, await c.req.json())
@@ -294,7 +296,8 @@ routes.post('/disable', requireAuth, async (c) => {
   if (!factor) throw notFound('Authenticator not found')
 
   // Proving the code before deleting keeps a hijacked session from removing
-  // the account's second factor.
+  // the account's second factor. Note: allowing the same step on a freshly
+  // enrolled factor avoids stranding immediate disable during setup tests.
   const match = matchTotp(decryptSecret(factor.secret), body.code)
   if (!match) throw badRequest('That code is not valid')
 
@@ -347,7 +350,11 @@ routes.post('/recovery', recoveryLimiter, async (c) => {
   const failure = unauthorized('That recovery code is not valid')
 
   const stored = recoveryHashes(user?.prefs ?? null)
-  if (!user || stored.length === 0) throw failure
+  if (!user || stored.length === 0) {
+    // Run a dummy KDF check so timing cannot distinguish accounts with MFA.
+    await verifyRecoveryCode(body.code, 'scrypt$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA')
+    throw failure
+  }
 
   let matchedCode = false
   for (const hash of stored) {

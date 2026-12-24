@@ -23,7 +23,7 @@ import {
 } from './schema'
 import { hashPassword } from '../lib/password'
 import { ensureDefaultOrg, upsertMembership } from '../lib/tenancy'
-import { CHAIN_SEED, chainHash } from '../lib/audit'
+import { CHAIN_SEED, CHAIN_VERSION, chainHash } from '../lib/audit'
 import { hueFromString, newId, randomToken } from '../lib/ids'
 import { computeScore, type ScoredAnswer } from '../lib/score'
 import { describeEnv } from '../env'
@@ -788,14 +788,28 @@ async function main(): Promise<void> {
 
   auditRows.sort((a, b) => a.at.getTime() - b.at.getTime())
 
-  // Chain the seeded trail exactly as the running app would, so the tamper
-  // check starts green on a fresh database.
+  // Chain the seeded trail with the current v2 formula so the tamper check
+  // starts green on a fresh database.
   let previousHash = CHAIN_SEED
   auditRows.forEach((row, index) => {
     row.seq = index + 1
+    row.chainVersion = CHAIN_VERSION
     const hash = chainHash(
-      { orgId: row.orgId, action: row.action, entity: row.entity, entityId: row.entityId, summary: row.summary, at: row.at },
+      {
+        orgId: row.orgId,
+        action: row.action,
+        entity: row.entity,
+        entityId: row.entityId,
+        summary: row.summary,
+        at: row.at,
+        seq: row.seq,
+        userId: row.userId,
+        actorName: row.actorName,
+        ...(row.meta !== undefined ? { meta: row.meta } : {}),
+        ...(row.ip !== undefined ? { ip: row.ip } : {}),
+      } as Parameters<typeof chainHash>[0],
       previousHash,
+      CHAIN_VERSION,
     )
     row.prevHash = previousHash
     row.hash = hash

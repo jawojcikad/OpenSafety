@@ -41,8 +41,15 @@ const BLOCKED: [string, string][] = [
   ['::ffff:a00:1', 'IPv4-mapped 10.0.0.1'],
   ['::ffff:a9fe:a9fe', 'IPv4-mapped cloud metadata — the regression'],
   ['0:0:0:0:0:ffff:a9fe:a9fe', 'IPv4-mapped metadata, fully expanded'],
+  ['0:0:0:0:0:ffff:127.0.0.1', 'IPv4-mapped loopback, expanded dotted form'],
   ['::a9fe:a9fe', 'IPv4-compatible metadata (deprecated form)'],
   ['::a00:1', 'IPv4-compatible 10.0.0.1'],
+  ['64:ff9b::169.254.169.254', 'NAT64-embedded cloud metadata (dotted)'],
+  ['64:ff9b::a9fe:a9fe', 'NAT64-embedded cloud metadata (hex)'],
+  ['fe80::1%eth0', 'IPv6 link-local with zone id'],
+  ['ff02::1', 'IPv6 multicast'],
+  ['224.0.0.1', 'IPv4 multicast'],
+  ['255.255.255.255', 'IPv4 broadcast'],
 ]
 
 const PUBLIC: [string, string][] = [

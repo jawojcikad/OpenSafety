@@ -13,6 +13,7 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { api, ApiError } from './api'
 import { translate } from './i18n'
+import { getTenantSlug } from './tenant'
 import type { Answer, AnswerValue, Inspection, InspectionSnapshot } from './types'
 
 export interface OutboxEntry {
@@ -26,6 +27,8 @@ export interface OutboxEntry {
   createdAt: number
   attempts: number
   lastError?: string
+  /** Instance active when the write was queued so replay targets the right org. */
+  tenantSlug?: string | null
   /** Local-only entity id, so the UI can show a row before the server has it. */
   entityId?: string
 }
@@ -99,13 +102,20 @@ window.addEventListener('offline', () => setState({ online: false }))
  * ------------------------------------------------------------------ */
 
 async function enqueue(entry: Omit<OutboxEntry, 'id' | 'createdAt' | 'attempts'> & { id?: string }): Promise<void> {
-  const id = entry.id ?? `${entry.kind}:${entry.url}:${JSON.stringify(entry.body).slice(0, 180)}`
+  // Answer upserts coalesce per question URL so editing the same item offline
+  // updates the single queued entry instead of replaying obsolete edits.
+  const id =
+    entry.id ??
+    (entry.kind === 'answer'
+      ? `${entry.kind}:${entry.url}`
+      : `${entry.kind}:${entry.url}:${JSON.stringify(entry.body).slice(0, 180)}`)
+  const tenantSlug = entry.tenantSlug !== undefined ? entry.tenantSlug : getTenantSlug()
   const existing = await db.outbox.get(id)
   if (existing) {
     // Newer local intent wins; the id stays the same so we do not grow the queue.
-    await db.outbox.put({ ...existing, ...entry, id, createdAt: Date.now(), attempts: existing.attempts })
+    await db.outbox.put({ ...existing, ...entry, id, tenantSlug, createdAt: Date.now(), attempts: existing.attempts })
   } else {
-    await db.outbox.add({ ...entry, id, createdAt: Date.now(), attempts: 0 })
+    await db.outbox.add({ ...entry, id, tenantSlug, createdAt: Date.now(), attempts: 0 })
   }
   await refreshPending()
   if (navigator.onLine) void flushOutbox()
@@ -128,15 +138,16 @@ export async function flushOutbox(): Promise<{ sent: number; failed: number }> {
     const entries = await db.outbox.orderBy('createdAt').toArray()
     for (const entry of entries) {
       try {
-        await api.send(entry.method, entry.url, entry.body)
+        const headers = entry.tenantSlug ? { 'X-Org-Slug': entry.tenantSlug } : undefined
+        await api.send(entry.method, entry.url, entry.body, headers)
       } catch (error) {
-        if (error instanceof ApiError && error.isOffline) {
+        if (error instanceof ApiError && (error.isOffline || error.isAuth)) {
           failed += 1
           setState({ lastError: translate('offline.queued') })
           break
         }
-        if (error instanceof ApiError && error.status === 409) {
-          // Conflict: drop it, the server already holds the newer truth.
+        if (error instanceof ApiError && (error.status === 400 || error.status === 403 || error.status === 404 || error.status === 409)) {
+          // Permanent client/conflict failure: drop so it does not wedge the outbox forever.
           await db.outbox.delete(entry.id)
           failed += 1
           continue
@@ -158,6 +169,15 @@ export async function flushOutbox(): Promise<{ sent: number; failed: number }> {
   }
 
   return { sent, failed }
+}
+
+/** Clears cached tenant data on sign-out (important on shared field tablets). */
+export async function clearOfflineData(): Promise<void> {
+  await Promise.all([db.inspections.clear(), db.outbox.clear()]).catch(() => undefined)
+  if ('caches' in window) {
+    await window.caches.delete('opensafety-api').catch(() => undefined)
+  }
+  setState({ pending: 0, lastError: null })
 }
 
 /* ------------------------------------------------------------------ *
@@ -202,22 +222,22 @@ export async function saveAnswer(
 
   const url = `/api/inspections/${inspectionId}/answers/${itemId}`
 
+  const localAnswer: Answer = {
+    id: `local_${itemId}`,
+    itemId,
+    value: input.value,
+    compliant: input.compliant ?? null,
+    na: input.na ?? false,
+    note: input.note ?? null,
+    photoIds: input.photoIds ?? [],
+    clientUpdatedAt: payload.clientUpdatedAt as string,
+    updatedAt: payload.clientUpdatedAt as string,
+  }
+
   if (!navigator.onLine) {
+    await cacheInspectionAnswers(inspectionId, localAnswer)
     await enqueue({ kind: 'answer', url, method: 'PUT', body: payload, label: translate('offline.answerSaved') })
-    return {
-      answer: {
-        id: `local_${itemId}`,
-        itemId,
-        value: input.value,
-        compliant: input.compliant ?? null,
-        na: input.na ?? false,
-        note: input.note ?? null,
-        photoIds: input.photoIds ?? [],
-        clientUpdatedAt: payload.clientUpdatedAt as string,
-        updatedAt: payload.clientUpdatedAt as string,
-      },
-      conflict: false,
-    }
+    return { answer: localAnswer, conflict: false }
   }
 
   try {
@@ -226,21 +246,9 @@ export async function saveAnswer(
     return result
   } catch (error) {
     if (error instanceof ApiError && error.isOffline) {
+      await cacheInspectionAnswers(inspectionId, localAnswer)
       await enqueue({ kind: 'answer', url, method: 'PUT', body: payload, label: translate('offline.answerQueued') })
-      return {
-        answer: {
-          id: `local_${itemId}`,
-          itemId,
-          value: input.value,
-          compliant: input.compliant ?? null,
-          na: input.na ?? false,
-          note: input.note ?? null,
-          photoIds: input.photoIds ?? [],
-          clientUpdatedAt: payload.clientUpdatedAt as string,
-          updatedAt: payload.clientUpdatedAt as string,
-        },
-        conflict: false,
-      }
+      return { answer: localAnswer, conflict: false }
     }
     throw error
   }

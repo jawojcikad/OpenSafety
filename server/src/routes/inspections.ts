@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { and, asc, count, desc, eq, gte, inArray, isNull, like, lte, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/sqlite-core'
 import { db } from '../db/client'
+import { containsInsensitive } from '../db/dialect'
 import {
   answers,
   inspections,
@@ -18,18 +19,19 @@ import { badRequest, conflict, forbidden, notFound, validate } from '../lib/erro
 import { record } from '../lib/audit'
 import { newId } from '../lib/ids'
 import { nextInspectionCode } from '../lib/codes'
-import { boolParam, intParam } from '../lib/request'
+import { boolParam, dateParam, intParam } from '../lib/request'
 import {
   serializeAnswer,
   serializeInspection,
   serializeIssue,
   type InspectionRow,
 } from '../lib/serialize'
-import { requireAuth, requireRole } from '../middleware/auth'
+import { requireAuth, requirePermission } from '../middleware/auth'
 import { autoRaiseIssues, findItem, recalculate, valueAsText } from '../lib/inspections'
 import { judgeItem } from '../lib/score'
 import { loadTemplateSnapshot } from './templates'
 import { broadcast } from '../lib/sse'
+import { emitWebhookEvent } from '../lib/webhooks'
 import { toCsv } from '../lib/csv'
 import { exportLocale, translate } from '../lib/i18n'
 import type { AppEnv } from '../types'
@@ -105,7 +107,7 @@ async function requireAssignee(assigneeId: string | null | undefined, orgId: str
  * List & create
  * ------------------------------------------------------------------ */
 
-routes.get('/', async (c) => {
+routes.get('/', requirePermission('inspection:read'), async (c) => {
   const orgId = c.get('org').id
   const filters: SQL[] = [eq(inspections.orgId, orgId)]
   const status = c.req.query('status')
@@ -115,18 +117,25 @@ routes.get('/', async (c) => {
   if (c.req.query('assigneeId')) filters.push(eq(inspections.assigneeId, c.req.query('assigneeId')!))
   if (c.req.query('inspectorId')) filters.push(eq(inspections.inspectorId, c.req.query('inspectorId')!))
   if (boolParam(c.req.query('failed'))) filters.push(eq(inspections.hasCriticalFail, true))
-  if (c.req.query('from')) filters.push(gte(inspections.startedAt, new Date(c.req.query('from')!)))
-  if (c.req.query('to')) filters.push(lte(inspections.startedAt, new Date(c.req.query('to')!)))
+  if (c.req.query('from')) {
+    const fromDate = dateParam(c.req.query('from'))
+    if (!fromDate) throw badRequest('Invalid "from" date')
+    filters.push(gte(inspections.startedAt, fromDate))
+  }
+  if (c.req.query('to')) {
+    const toDate = dateParam(c.req.query('to'))
+    if (!toDate) throw badRequest('Invalid "to" date')
+    filters.push(lte(inspections.startedAt, toDate))
+  }
 
   const search = c.req.query('q')?.trim()
   if (search) {
-    const pattern = `%${search}%`
     filters.push(
       or(
-        like(inspections.title, pattern),
-        like(inspections.code, pattern),
-        like(inspections.notes, pattern),
-        like(sites.name, pattern),
+        containsInsensitive(inspections.title, search),
+        containsInsensitive(inspections.code, search),
+        containsInsensitive(inspections.notes, search),
+        containsInsensitive(sites.name, search),
       )!,
     )
   }
@@ -190,10 +199,11 @@ routes.get('/', async (c) => {
   })
 })
 
-routes.post('/', async (c) => {
+routes.post('/', requirePermission('inspection:create'), async (c) => {
   const body = validate(createSchema, await c.req.json())
   const actor = c.get('user')
-  const orgId = c.get('org').id
+  const org = c.get('org')
+  const orgId = org.id
 
   if (body.clientId) {
     const [existing] = await db
@@ -203,6 +213,19 @@ routes.post('/', async (c) => {
       .limit(1)
     if (existing) {
       return c.json({ inspection: serializeInspection(existing), idempotent: true }, 200)
+    }
+  }
+
+  if (org.limits.inspectionsPerMonth > 0 && !actor.isPlatformAdmin) {
+    const monthStart = new Date()
+    monthStart.setDate(1)
+    monthStart.setHours(0, 0, 0, 0)
+    const [{ value: monthlyCount } = { value: 0 }] = await db
+      .select({ value: count() })
+      .from(inspections)
+      .where(and(eq(inspections.orgId, orgId), gte(inspections.createdAt, monthStart)))
+    if ((monthlyCount ?? 0) >= org.limits.inspectionsPerMonth) {
+      throw conflict(`Monthly inspection limit reached (${org.limits.inspectionsPerMonth}) — upgrade the plan to start more`)
     }
   }
 
@@ -276,6 +299,14 @@ routes.post('/', async (c) => {
     siteId: site.id,
     siteName: site.name,
   })
+  emitWebhookEvent(orgId, 'inspection.started', {
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    siteId: site.id,
+    siteName: site.name,
+    inspectorId: actor.id,
+  })
 
   return c.json({ inspection: serializeInspection(row) }, 201)
 })
@@ -284,7 +315,7 @@ routes.post('/', async (c) => {
  * Detail & mutation
  * ------------------------------------------------------------------ */
 
-routes.get('/:id', async (c) => {
+routes.get('/:id', requirePermission('inspection:read'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const row = await db
@@ -334,14 +365,15 @@ routes.get('/:id', async (c) => {
   })
 })
 
-routes.patch('/:id', async (c) => {
+routes.patch('/:id', requirePermission('inspection:run'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const body = validate(patchSchema, await c.req.json())
   const actor = c.get('user')
   const existing = await inspectionOrThrow(id, orgId)
 
-  if (existing.inspectorId !== actor.id && actor.role === 'inspector') {
+  const canManageAll = actor.permissions.includes('*') || actor.permissions.includes('inspection:manage')
+  if (existing.inspectorId !== actor.id && !canManageAll) {
     throw forbidden('Only the inspector or a manager can edit this inspection')
   }
 
@@ -385,7 +417,7 @@ routes.patch('/:id', async (c) => {
 })
 
 /** Upsert a single answer. Idempotent + last-write-wins on the client clock. */
-routes.put('/:id/answers/:itemId', async (c) => {
+routes.put('/:id/answers/:itemId', requirePermission('inspection:run'), async (c) => {
   const id = c.req.param('id')
   const itemId = c.req.param('itemId')
   const orgId = c.get('org').id
@@ -394,7 +426,8 @@ routes.put('/:id/answers/:itemId', async (c) => {
 
   const inspection = await inspectionOrThrow(id, orgId)
   if (inspection.status === 'closed') throw conflict('This inspection is closed')
-  if (inspection.inspectorId !== actor.id && actor.role === 'inspector') {
+  const canManageAll = actor.permissions.includes('*') || actor.permissions.includes('inspection:manage')
+  if (inspection.inspectorId !== actor.id && !canManageAll) {
     throw forbidden('Only the inspector can answer this checklist')
   }
 
@@ -469,7 +502,7 @@ routes.put('/:id/answers/:itemId', async (c) => {
   })
 })
 
-routes.post('/:id/submit', requireRole('admin', 'manager', 'inspector'), async (c) => {
+routes.post('/:id/submit', requirePermission('inspection:run'), async (c) => {
   const id = c.req.param('id')
   const body = validate(
     z.object({
@@ -487,7 +520,8 @@ routes.post('/:id/submit', requireRole('admin', 'manager', 'inspector'), async (
   if (inspection.status === 'submitted' || inspection.status === 'closed') {
     throw conflict('This inspection has already been submitted')
   }
-  if (inspection.inspectorId !== actor.id && actor.role === 'inspector') {
+  const canManageAll = actor.permissions.includes('*') || actor.permissions.includes('inspection:manage')
+  if (inspection.inspectorId !== actor.id && !canManageAll) {
     throw forbidden('Only the inspector can submit this inspection')
   }
 
@@ -550,6 +584,15 @@ routes.post('/:id/submit', requireRole('admin', 'manager', 'inspector'), async (
     hasCriticalFail: result.hasCriticalFail,
     issuesRaised: raised.length,
   })
+  emitWebhookEvent(orgId, 'inspection.submitted', {
+    id,
+    code: inspection.code,
+    siteId: inspection.siteId,
+    compliancePct: result.compliancePct,
+    hasCriticalFail: result.hasCriticalFail,
+    issuesRaised: raised.length,
+    submittedBy: actor.id,
+  })
 
   return c.json({
     inspection: serializeInspection(updated!),
@@ -559,7 +602,7 @@ routes.post('/:id/submit', requireRole('admin', 'manager', 'inspector'), async (
 })
 
 /** Re-inspect: fresh inspection from the same frozen snapshot. */
-routes.post('/:id/duplicate', async (c) => {
+routes.post('/:id/duplicate', requirePermission('inspection:create'), async (c) => {
   const orgId = c.get('org').id
   const source = await inspectionOrThrow(c.req.param('id'), orgId)
   const actor = c.get('user')
@@ -611,16 +654,23 @@ routes.post('/:id/duplicate', async (c) => {
   return c.json({ inspection: serializeInspection(row) }, 201)
 })
 
-routes.get('/:id/export.csv', async (c) => {
+routes.get('/:id/export.csv', requirePermission('inspection:export'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const inspection = await inspectionOrThrow(id, orgId)
-  const [site] = await db
-    .select()
-    .from(sites)
-    .where(and(eq(sites.id, inspection.siteId), eq(sites.orgId, orgId)))
-    .limit(1)
-  const answerRows = await db.select().from(answers).where(eq(answers.inspectionId, id))
+  const [[site], [inspectorRow], answerRows] = await Promise.all([
+    db
+      .select()
+      .from(sites)
+      .where(and(eq(sites.id, inspection.siteId), eq(sites.orgId, orgId)))
+      .limit(1),
+    db
+      .select({ name: users.name })
+      .from(users)
+      .where(eq(users.id, inspection.inspectorId))
+      .limit(1),
+    db.select().from(answers).where(eq(answers.inspectionId, id)),
+  ])
   const answerMap = new Map(answerRows.map((row) => [row.itemId, row]))
 
   const rows: Record<string, unknown>[] = []
@@ -643,7 +693,7 @@ routes.get('/:id/export.csv', async (c) => {
         compliant: answer ? (answer.compliant === true ? 'pass' : answer.compliant === false ? 'fail' : '') : '',
         note: answer?.note ?? '',
         photos: (answer?.photoIds ?? []).length,
-        inspector: inspection.inspectorId,
+        inspector: inspectorRow?.name ?? inspection.inspectorId,
         submittedAt: inspection.submittedAt?.toISOString() ?? '',
       })
     }

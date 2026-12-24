@@ -303,10 +303,6 @@ export function slugFromHost(host: string | null | undefined): string | null {
     // Only the first label is the tenant; deeper labels are app subdomains.
     return subdomain.split('.').filter(Boolean)[0] ?? null
   }
-  // Custom domain: the first label identifies the tenant.
-  if (withoutPort.split('.').length >= 2) {
-    return withoutPort.split('.')[0]!
-  }
   return null
 }
 

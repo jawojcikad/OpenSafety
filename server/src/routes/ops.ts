@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { sql } from 'drizzle-orm'
-import { db } from '../db/client'
+import { db, pingDatabase } from '../db/client'
 import { organizations, sessions, users } from '../db/schema'
 import { cacheConfigured, env } from '../env'
 import { queueDepth } from '../lib/queue'
@@ -35,7 +35,7 @@ routes.get('/ready', async (c) => {
   const checks: Record<string, { ok: boolean; detail?: string }> = {}
 
   try {
-    await db.run(sql`select 1`)
+    await pingDatabase()
     checks.database = { ok: true, detail: env.dbDriver }
   } catch (error) {
     checks.database = { ok: false, detail: error instanceof Error ? error.message : 'unknown' }
@@ -83,7 +83,7 @@ routes.get('/status', requireAuth, requirePlatformAdmin, async (c) => {
     uptimeSeconds: Math.round(process.uptime()),
     memory: {
       rssMb: Math.round(process.memoryUsage.rss() / 1024 / 1024),
-      heapMb: Math.round((process.memoryUsage as unknown as { heapUsed: number }).heapUsed / 1024 / 1024),
+      heapMb: Math.round(process.memoryUsage().heapUsed / 1024 / 1024),
     },
     runtime: { node: process.version, engine: 'bun', env: env.nodeEnv },
     driver: env.dbDriver,
@@ -412,7 +412,7 @@ export const openApiDocument = {
         responses: { 200: { description: 'Scheduled' } },
       },
     },
-    '/platform/jobs': {
+    '/platform/jobs/list': {
       get: { tags: ['platform'], summary: 'Background job queue across the fleet', responses: { 200: { description: 'OK' } } },
     },
     '/health': { get: { tags: ['ops'], summary: 'Liveness probe', responses: { 200: { description: 'Alive' } } } },

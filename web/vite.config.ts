@@ -20,8 +20,18 @@ export default defineConfig({
         runtimeCaching: [
           {
             // API reads: serve from cache when the field device is offline.
+            // Never cache live streams, auth, MFA, tokens, webhooks, or platform admin responses.
             urlPattern: ({ url, request }) =>
-              request.method === 'GET' && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/files/'),
+              request.method === 'GET' &&
+              url.pathname.startsWith('/api/') &&
+              !url.pathname.startsWith('/api/files/') &&
+              !url.pathname.startsWith('/api/events') &&
+              !url.pathname.startsWith('/api/auth/') &&
+              !url.pathname.startsWith('/api/mfa/') &&
+              !url.pathname.startsWith('/api/tokens') &&
+              !url.pathname.startsWith('/api/sso/') &&
+              !url.pathname.startsWith('/api/webhooks') &&
+              !url.pathname.startsWith('/api/platform'),
             handler: 'NetworkFirst',
             options: {
               cacheName: 'opensafety-api',
@@ -76,6 +86,11 @@ export default defineConfig({
         manualChunks: {
           react: ['react', 'react-dom', 'react-router-dom'],
           query: ['@tanstack/react-query'],
+          'locale-en': ['./src/lib/locales/en.ts'],
+          'locale-pl': ['./src/lib/locales/pl.ts'],
+          'locale-de': ['./src/lib/locales/de.ts'],
+          'locale-es': ['./src/lib/locales/es.ts'],
+          'locale-ar': ['./src/lib/locales/ar.ts'],
         },
       },
     },

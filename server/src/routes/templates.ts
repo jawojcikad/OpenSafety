@@ -6,9 +6,9 @@ import { ITEM_TYPES, inspections, templateItems, templateSections, templates, us
 import { conflict, notFound, validate } from '../lib/errors'
 import { record } from '../lib/audit'
 import { newId, randomToken } from '../lib/ids'
-import { boolParam } from '../lib/request'
+import { boolParam, requestOrigin } from '../lib/request'
 import { serializeTemplateSummary } from '../lib/serialize'
-import { requireAuth, requireRole } from '../middleware/auth'
+import { requireAuth, requirePermission, requireRole } from '../middleware/auth'
 import type { AppEnv } from '../types'
 import type { InspectionSnapshot, SnapshotItem } from '../db/schema'
 
@@ -48,7 +48,7 @@ const patchSchema = templateSchema.partial().extend({ isArchived: z.boolean().op
 
 /* ------------------------------------------------------------------ */
 
-routes.get('/', async (c) => {
+routes.get('/', requirePermission('template:read'), async (c) => {
   const orgId = c.get('org').id
   const includeArchived = boolParam(c.req.query('includeArchived'))
 
@@ -64,7 +64,7 @@ routes.get('/', async (c) => {
   })
 })
 
-routes.get('/:id', async (c) => {
+routes.get('/:id', requirePermission('template:read'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const [row] = await db
@@ -180,7 +180,7 @@ async function buildSnapshot(templateId: string, orgId?: string | null): Promise
 
 export const loadTemplateSnapshot = buildSnapshot
 
-routes.post('/', requireRole('admin', 'manager'), async (c) => {
+routes.post('/', requirePermission('template:manage'), async (c) => {
   const body = validate(templateSchema, await c.req.json())
   const actor = c.get('user')
   const orgId = c.get('org').id
@@ -250,7 +250,7 @@ routes.post('/', requireRole('admin', 'manager'), async (c) => {
   return c.json({ id: templateId }, 201)
 })
 
-routes.put('/:id', requireRole('admin', 'manager'), async (c) => {
+routes.put('/:id', requirePermission('template:manage'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const body = validate(templateSchema, await c.req.json())
@@ -336,7 +336,7 @@ routes.put('/:id', requireRole('admin', 'manager'), async (c) => {
   return c.json({ ok: true, version })
 })
 
-routes.patch('/:id', requireRole('admin', 'manager'), async (c) => {
+routes.patch('/:id', requirePermission('template:manage'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const body = validate(patchSchema, await c.req.json())
@@ -374,7 +374,7 @@ routes.patch('/:id', requireRole('admin', 'manager'), async (c) => {
   return c.json({ template: serializeTemplateSummary(updated!) })
 })
 
-routes.post('/:id/duplicate', requireRole('admin', 'manager'), async (c) => {
+routes.post('/:id/duplicate', requirePermission('template:manage'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const actor = c.get('user')
@@ -461,7 +461,7 @@ routes.post('/:id/duplicate', requireRole('admin', 'manager'), async (c) => {
   return c.json({ id: copyId, name: `${source.name} (copy)` }, 201)
 })
 
-routes.get('/:id/qr', async (c) => {
+routes.get('/:id/qr', requirePermission('template:read'), async (c) => {
   const orgId = c.get('org').id
   const [row] = await db
     .select()
@@ -475,7 +475,7 @@ routes.get('/:id/qr', async (c) => {
     await db.update(templates).set({ qrToken: token }).where(and(eq(templates.id, row.id), eq(templates.orgId, orgId)))
   }
 
-  const origin = new URL(c.req.url).origin
+  const origin = requestOrigin(c)
   return c.json({
     token,
     url: `${origin}/?template=${token}`,

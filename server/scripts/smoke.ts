@@ -4,6 +4,7 @@
  *   bun run smoke            (expects the API on http://localhost:8787)
  *   API_URL=... bun run smoke
  */
+import { generateKeyPairSync, createSign } from 'node:crypto'
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { db } from '../src/db/client'
 import {
@@ -21,6 +22,7 @@ import {
 } from '../src/db/schema'
 import { createOrganization, findOrgBySlug, upsertMembership } from '../src/lib/tenancy'
 import { totp } from '../src/lib/totp'
+import { verifyIdToken } from '../src/lib/oidc'
 
 const BASE = process.env.API_URL ?? 'http://localhost:8787'
 
@@ -113,6 +115,26 @@ async function main(): Promise<void> {
   section('health & auth')
   const health = await api('/api/health', { jar: null })
   check('GET /api/health is ok', health.status === 200 && health.body.ok === true, health.body)
+
+  const ready = await api<{ ready: boolean; checks: Record<string, { ok: boolean }> }>('/api/ready', { jar: null })
+  check('GET /api/ready is ready', ready.status === 200 && ready.body.ready === true, ready.body)
+
+  const pubConfig = await api<Record<string, unknown>>('/api/config', { jar: null })
+  check(
+    'GET /api/config does not leak filesystem paths or secret status',
+    pubConfig.status === 200 && !('env' in pubConfig.body) && !JSON.stringify(pubConfig.body).includes('databasePath'),
+    pubConfig.body,
+  )
+
+  const metricsRes = await fetch(`${BASE}/api/metrics`)
+  const metricsText = await metricsRes.text()
+  check(
+    'GET /api/metrics emits valid Prometheus # TYPE lines without labels',
+    metricsRes.status === 200 &&
+      metricsText.includes('# TYPE opensafety_uptime_seconds gauge') &&
+      !/^# TYPE [^\s]+\{/m.test(metricsText),
+    metricsText.slice(0, 300),
+  )
 
   const noAuth = await api<{ error: { code: string } }>('/api/sites', { jar: null, expectStatus: 401 })
   check('unauthenticated request is rejected', noAuth.status === 401, noAuth.body)
@@ -348,6 +370,28 @@ async function main(): Promise<void> {
   const audit = await api<{ entries: { summary: string }[] }>(`/api/audit?entityId=${inspectionId}`)
   check('audit trail records the submission', audit.body.entries.some((entry) => entry.summary.includes('submitted')), audit.body.entries.slice(0, 2))
 
+  const auditVerify = await api<{ ok: boolean; checked: number; entries: number; checkedAt: string }>(
+    '/api/organizations/current/audit/verify',
+  )
+  check(
+    'audit chain verifies with UI-expected fields (entries, checkedAt)',
+    auditVerify.status === 200 &&
+      auditVerify.body.ok === true &&
+      typeof auditVerify.body.entries === 'number' &&
+      auditVerify.body.entries > 0 &&
+      typeof auditVerify.body.checkedAt === 'string',
+    auditVerify.body,
+  )
+
+  const statusInfo = await api<{ memory: { rssMb: number; heapMb: number } }>('/api/status')
+  check(
+    'GET /api/status reports numeric heapMb for platform admins',
+    statusInfo.status === 200 &&
+      typeof statusInfo.body.memory?.heapMb === 'number' &&
+      statusInfo.body.memory.heapMb >= 0,
+    statusInfo.body,
+  )
+
   section('live events (SSE)')
   const sseController = new AbortController()
   const sseResponse = await fetch(`${BASE}/api/events`, {
@@ -390,6 +434,48 @@ async function main(): Promise<void> {
 
   const inspectable = await api('/api/inspections', { jar: inspectorJar })
   check('inspectors can read inspections', inspectable.status === 200 && inspectable.body.inspections.length > 0)
+
+  const myActions = await api('/api/dashboard/my-actions', { jar: inspectorJar })
+  check('inspectors can read /api/dashboard/my-actions', myActions.status === 200, myActions.body)
+
+  // Regression: inspectors must be able to create and submit their own inspection.
+  const inspectorRun = await api<{ inspection: { id: string } }>('/api/inspections', {
+    method: 'POST',
+    jar: inspectorJar,
+    body: JSON.stringify({ templateId: template.id, siteId: site.id, startNow: true }),
+  })
+  check('inspectors can start an inspection', inspectorRun.status === 201, inspectorRun.body)
+  if (inspectorRun.status === 201) {
+    const inspectorSubmit = await api(`/api/inspections/${inspectorRun.body.inspection.id}/submit`, {
+      method: 'POST',
+      jar: inspectorJar,
+      body: JSON.stringify({ force: true, autoRaise: false }),
+    })
+    check('inspectors can submit their own inspection', inspectorSubmit.status === 200, inspectorSubmit.body)
+  }
+
+  // Regression: managers must be admitted to manager routes (roster, audit, verify, sites).
+  const managerJar = new Session()
+  await api('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'marek@opensafety.dev', password: 'safety2026' }),
+    jar: managerJar,
+  })
+  const managerAudit = await api('/api/audit?pageSize=5', { jar: managerJar })
+  check('managers can read the audit log', managerAudit.status === 200, managerAudit.body)
+  const managerRoster = await api('/api/users', { jar: managerJar })
+  check('managers can read the team roster', managerRoster.status === 200, managerRoster.body)
+  const managerPlatformDenied = await api('/api/platform', { jar: managerJar, expectStatus: 403 })
+  check('managers cannot reach the platform control plane', managerPlatformDenied.status === 403)
+
+  // Regression: custom roles must refuse reserved platform/billing permissions.
+  const badRole = await api('/api/organizations/current/roles', {
+    method: 'POST',
+    jar: managerJar,
+    body: JSON.stringify({ name: 'Sneaky', permissions: ['platform:manage'] }),
+    expectStatus: 403,
+  })
+  check('non-admins cannot create custom roles', badRole.status === 403)
 
   await enterpriseSection({ templateId: template.id, siteId: site.id, adminId: adminId ?? '' })
 
@@ -454,6 +540,38 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
     body: JSON.stringify({ name: 'Token scope probe', sections: [{ title: 'x', items: [] }] }),
   })
   check('a token is refused outside its scopes', outOfScope.status === 403, outOfScope.body)
+
+  // Regression: a read-only token minted by a platform admin must NEVER gain
+  // platform-operator access or write permissions outside its scopes.
+  const tokenPlatform = await api('/api/platform', {
+    jar: null,
+    headers: { Authorization: `Bearer ${created.body.token}` },
+    expectStatus: 403,
+  })
+  check('a scoped API token cannot access /api/platform', tokenPlatform.status === 403, tokenPlatform.body)
+
+  const tokenWriteInspection = await api('/api/inspections', {
+    method: 'POST',
+    jar: null,
+    headers: { Authorization: `Bearer ${created.body.token}` },
+    body: JSON.stringify({ templateId: ids.templateId, siteId: ids.siteId }),
+    expectStatus: 403,
+  })
+  check('a read-only token cannot create inspections', tokenWriteInspection.status === 403, tokenWriteInspection.body)
+
+  const tokenListTokens = await api('/api/tokens', {
+    jar: null,
+    headers: { Authorization: `Bearer ${created.body.token}` },
+    expectStatus: 403,
+  })
+  check('a token without apikey:read cannot list API tokens', tokenListTokens.status === 403, tokenListTokens.body)
+
+  const tokenListWebhooks = await api('/api/webhooks', {
+    jar: null,
+    headers: { Authorization: `Bearer ${created.body.token}` },
+    expectStatus: 403,
+  })
+  check('a token without webhook:manage cannot list webhooks', tokenListWebhooks.status === 403, tokenListWebhooks.body)
 
   const garbage = await api('/api/sites', { jar: null, headers: { Authorization: 'Bearer os_pat_nope' }, expectStatus: 401 })
   check('an unknown bearer token is rejected', garbage.status === 401)
@@ -734,6 +852,51 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
     check('the SSO connection can be removed', (await api('/api/sso/config', { method: 'DELETE' })).status === 200)
   } finally {
     idp.stop(true)
+  }
+
+  // Regression: verify real RS256 and ES256 ID tokens (signature is parts[2], ECDSA is IEEE P1363).
+  {
+    const nowSec = Math.floor(Date.now() / 1000)
+    const idClaims = {
+      iss: 'https://idp.example.test',
+      sub: 'user-123',
+      aud: 'opensafety-smoke',
+      nonce: 'n-123',
+      exp: nowSec + 300,
+      iat: nowSec,
+      email: 'alice@example.test',
+      email_verified: true,
+    }
+    const { publicKey: rsaPub, privateKey: rsaPriv } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    const rsaJwk = { ...(rsaPub.export({ format: 'jwk' }) as Record<string, string>), kid: 'rsa-1', kty: 'RSA' }
+    const rsaHead = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'rsa-1' })).toString('base64url')
+    const rsaBody = Buffer.from(JSON.stringify(idClaims)).toString('base64url')
+    const rsaSig = createSign('RSA-SHA256').update(`${rsaHead}.${rsaBody}`).sign(rsaPriv).toString('base64url')
+    const rsaVerified = verifyIdToken({
+      token: `${rsaHead}.${rsaBody}.${rsaSig}`,
+      keys: [rsaJwk],
+      issuer: 'https://idp.example.test',
+      clientId: 'opensafety-smoke',
+      nonce: 'n-123',
+    })
+    check('OIDC RS256 ID token verifies against JWKS', rsaVerified.sub === 'user-123')
+
+    const { publicKey: ecPub, privateKey: ecPriv } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+    const ecJwk = { ...(ecPub.export({ format: 'jwk' }) as Record<string, string>), kid: 'ec-1', kty: 'EC' }
+    const ecHead = Buffer.from(JSON.stringify({ alg: 'ES256', kid: 'ec-1' })).toString('base64url')
+    const ecBody = Buffer.from(JSON.stringify(idClaims)).toString('base64url')
+    const ecSig = createSign('sha256')
+      .update(`${ecHead}.${ecBody}`)
+      .sign({ key: ecPriv, dsaEncoding: 'ieee-p1363' })
+      .toString('base64url')
+    const ecVerified = verifyIdToken({
+      token: `${ecHead}.${ecBody}.${ecSig}`,
+      keys: [ecJwk],
+      issuer: 'https://idp.example.test',
+      clientId: 'opensafety-smoke',
+      nonce: 'n-123',
+    })
+    check('OIDC ES256 ID token verifies with IEEE P1363 signature', ecVerified.sub === 'user-123')
   }
 
   section('multi-factor authentication')
@@ -1046,6 +1209,66 @@ async function tenantIsolationSection(adminId: string | undefined): Promise<void
     'the same user sees a different roster per instance',
     rosterDefault.body.users.length > rosterB.body.users.length,
     { default: rosterDefault.body.users.length, tenantB: rosterB.body.users.length },
+  )
+
+  /* --- SSE events never cross tenant boundaries --------------------- */
+  {
+    const isoController = new AbortController()
+    const isoStream = await fetch(`${BASE}/api/events`, {
+      headers: { Cookie: jar.header(), 'X-Org-Slug': 'default' },
+      signal: isoController.signal,
+    })
+    let isoCaptured = ''
+    const isoPump = (async () => {
+      const r = isoStream.body!.getReader()
+      const dec = new TextDecoder()
+      for (;;) {
+        const { value, done } = await r.read()
+        if (done) break
+        isoCaptured += dec.decode(value, { stream: true })
+      }
+    })()
+    await Bun.sleep(150)
+    await api('/api/sites', {
+      method: 'POST',
+      orgSlug: TENANT_B_SLUG,
+      jar,
+      body: JSON.stringify({ name: 'Tenant B secret SSE site', code: 'TENANTB-SSE' }),
+      expectStatus: 201,
+    })
+    await Bun.sleep(300)
+    isoController.abort()
+    await isoPump.catch(() => undefined)
+    check(
+      'SSE events from Tenant B never leak to a Tenant A subscriber',
+      !isoCaptured.includes('Tenant B secret SSE site'),
+      isoCaptured.slice(-200),
+    )
+  }
+
+  /* --- plan downgrade revokes higher-tier features ------------------ */
+  await api(`/api/platform/${tenantB.id}`, {
+    method: 'PATCH',
+    jar,
+    body: JSON.stringify({ plan: 'enterprise' }),
+    expectStatus: 200,
+  })
+  await api(`/api/platform/${tenantB.id}`, {
+    method: 'PATCH',
+    jar,
+    body: JSON.stringify({ plan: 'starter' }),
+    expectStatus: 200,
+  })
+  const downgradedDetail = await api<{ instance: { plan: string; features: { sso: boolean; scim: boolean } } }>(
+    `/api/platform/${tenantB.id}`,
+    { jar },
+  )
+  check(
+    'downgrading a plan revokes higher-tier features',
+    downgradedDetail.body.instance.plan === 'starter' &&
+      downgradedDetail.body.instance.features.sso === false &&
+      downgradedDetail.body.instance.features.scim === false,
+    downgradedDetail.body.instance.features,
   )
 
   /* --- clean up ----------------------------------------------------- */

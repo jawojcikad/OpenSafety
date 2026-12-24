@@ -1,14 +1,15 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
-import { and, asc, count, eq, like, ne, or, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, eq, ne, or, sql, type SQL } from 'drizzle-orm'
 import { db } from '../db/client'
+import { containsInsensitive } from '../db/dialect'
 import { inspections, issues, sites } from '../db/schema'
 import { badRequest, conflict, notFound, validate } from '../lib/errors'
 import { record } from '../lib/audit'
 import { newId, randomToken } from '../lib/ids'
-import { boolParam } from '../lib/request'
+import { boolParam, requestOrigin } from '../lib/request'
 import { serializeSite } from '../lib/serialize'
-import { requireAuth, requireRole } from '../middleware/auth'
+import { requireAuth, requirePermission, requireRole } from '../middleware/auth'
 import type { AppEnv } from '../types'
 
 const routes = new Hono<AppEnv>()
@@ -31,7 +32,7 @@ const siteSchema = z.object({
 
 const patchSchema = siteSchema.partial().extend({ isActive: z.boolean().optional() })
 
-routes.get('/', async (c) => {
+routes.get('/', requirePermission('site:read'), async (c) => {
   const orgId = c.get('org').id
   const search = c.req.query('q')?.trim()
   const includeArchived = boolParam(c.req.query('includeArchived'))
@@ -39,8 +40,7 @@ routes.get('/', async (c) => {
   const filters: SQL[] = [eq(sites.orgId, orgId)]
   if (!includeArchived) filters.push(eq(sites.isActive, true))
   if (search) {
-    const pattern = `%${search}%`
-    filters.push(or(like(sites.name, pattern), like(sites.code, pattern))!)
+    filters.push(or(containsInsensitive(sites.name, search), containsInsensitive(sites.code, search))!)
   }
 
   const rows = await db
@@ -83,7 +83,7 @@ routes.get('/', async (c) => {
   })
 })
 
-routes.get('/:id', async (c) => {
+routes.get('/:id', requirePermission('site:read'), async (c) => {
   const orgId = c.get('org').id
   const [row] = await db
     .select()
@@ -94,9 +94,21 @@ routes.get('/:id', async (c) => {
   return c.json({ site: serializeSite(row) })
 })
 
-routes.post('/', requireRole('admin', 'manager'), async (c) => {
+routes.post('/', requirePermission('site:manage'), async (c) => {
   const body = validate(siteSchema, await c.req.json())
-  const orgId = c.get('org').id
+  const org = c.get('org')
+  const orgId = org.id
+  const actor = c.get('user')
+
+  if (org.limits.sites > 0 && !actor.isPlatformAdmin) {
+    const [{ value: siteCount } = { value: 0 }] = await db
+      .select({ value: count() })
+      .from(sites)
+      .where(eq(sites.orgId, orgId))
+    if ((siteCount ?? 0) >= org.limits.sites) {
+      throw conflict(`Site limit reached (${org.limits.sites}) — upgrade the plan to add more sites`)
+    }
+  }
 
   // Site codes are unique per instance, not globally.
   const [existing] = await db
@@ -106,7 +118,6 @@ routes.post('/', requireRole('admin', 'manager'), async (c) => {
     .limit(1)
   if (existing) throw conflict(`Site code ${body.code} is already in use`)
 
-  const actor = c.get('user')
   const row: typeof sites.$inferSelect = {
     id: newId('sit'),
     name: body.name,
@@ -140,7 +151,7 @@ routes.post('/', requireRole('admin', 'manager'), async (c) => {
   return c.json({ site: serializeSite(row) }, 201)
 })
 
-routes.patch('/:id', requireRole('admin', 'manager'), async (c) => {
+routes.patch('/:id', requirePermission('site:manage'), async (c) => {
   const id = c.req.param('id')
   const orgId = c.get('org').id
   const body = validate(patchSchema, await c.req.json())
@@ -234,7 +245,7 @@ routes.delete('/:id', requireRole('admin'), async (c) => {
 })
 
 /** Printable QR label payload — the client renders the actual QR bitmap. */
-routes.get('/:id/qr', async (c) => {
+routes.get('/:id/qr', requirePermission('site:read'), async (c) => {
   const orgId = c.get('org').id
   const [row] = await db
     .select()
@@ -244,7 +255,7 @@ routes.get('/:id/qr', async (c) => {
   if (!row) throw notFound('Site not found')
   if (!row.qrToken) throw badRequest('This site has no QR label yet')
 
-  const origin = new URL(c.req.url).origin
+  const origin = requestOrigin(c)
   return c.json({
     token: row.qrToken,
     url: `${origin}/?site=${row.qrToken}`,

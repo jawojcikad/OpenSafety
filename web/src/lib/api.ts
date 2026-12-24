@@ -126,8 +126,8 @@ export const api = {
     request<T>(path, { ...options, method: 'PATCH', body: body ?? {} }),
   delete: <T>(path: string, options?: RequestOptions) => request<T>(path, { ...options, method: 'DELETE' }),
   /** Replay helper for the offline outbox (any method, JSON body). */
-  send: <T>(method: string, path: string, body?: unknown) =>
-    request<T>(path, { method: method as RequestInit['method'], body }),
+  send: <T>(method: string, path: string, body?: unknown, headers?: HeadersInit) =>
+    request<T>(path, { method: method as RequestInit['method'], body, headers }),
 }
 
 /** Query-string builder that drops empty values. */
@@ -144,16 +144,25 @@ export function qs(params: Record<string, string | number | boolean | null | und
 export async function uploadPhoto(
   file: File,
   entity: 'answer' | 'issue' | 'inspection' | 'general' = 'general',
+  retryOn401 = true,
 ): Promise<{ id: string; filename: string; mime: string; size: number; url: string }> {
   const form = new FormData()
   form.append('file', file)
   form.append('entity', entity)
+  const tenantSlug = getTenantSlug()
 
   const response = await fetch('/api/uploads', {
     method: 'POST',
     credentials: 'include',
+    headers: tenantSlug ? { 'X-Org-Slug': tenantSlug } : undefined,
     body: form,
   })
+
+  if (response.status === 401 && retryOn401) {
+    if (await refreshSession()) {
+      return uploadPhoto(file, entity, false)
+    }
+  }
 
   if (!response.ok) {
     let payload: ApiErrorBody | null = null

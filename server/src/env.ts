@@ -13,6 +13,25 @@ const num = (value: string | undefined, fallback: number) => {
 }
 
 const DEFAULT_SECRET = 'dev-only-insecure-secret-change-me-opensafety'
+const DEFAULT_ENCRYPTION_KEY = 'dev-only-encryption-key-change-me-32bytes'
+
+const nonEmpty = (value: string | undefined, fallback: string): string => {
+  const trimmed = value?.trim()
+  return trimmed ? trimmed : fallback
+}
+
+const isProd = process.env.NODE_ENV === 'production'
+const jwtSecret = nonEmpty(process.env.JWT_SECRET, DEFAULT_SECRET)
+const encryptionKey = nonEmpty(process.env.ENCRYPTION_KEY, DEFAULT_ENCRYPTION_KEY)
+
+if (isProd) {
+  if (jwtSecret === DEFAULT_SECRET || jwtSecret.length < 32) {
+    throw new Error('JWT_SECRET must be set to a random string of at least 32 characters in production')
+  }
+  if (encryptionKey === DEFAULT_ENCRYPTION_KEY || encryptionKey.length < 32) {
+    throw new Error('ENCRYPTION_KEY must be set to a random string of at least 32 characters in production')
+  }
+}
 
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
@@ -24,14 +43,14 @@ export const env = {
   postgresReadReplicaUrl: process.env.POSTGRES_READ_REPLICA_URL ?? '',
   /** Shared cache/pubsub. Empty falls back to the in-process implementation. */
   redisUrl: process.env.REDIS_URL ?? '',
-  isProd: process.env.NODE_ENV === 'production',
+  isProd,
   host: process.env.HOST ?? '0.0.0.0',
   port: num(process.env.PORT, 8787),
 
-  databasePath: process.env.DATABASE_PATH ?? resolve(repoRoot, 'server/data/safeguard.db'),
-  uploadDir: process.env.UPLOAD_DIR ?? resolve(repoRoot, 'server/data/uploads'),
+  databasePath: nonEmpty(process.env.DATABASE_PATH, resolve(repoRoot, 'server/data/safeguard.db')),
+  uploadDir: nonEmpty(process.env.UPLOAD_DIR, resolve(repoRoot, 'server/data/uploads')),
 
-  jwtSecret: process.env.JWT_SECRET ?? DEFAULT_SECRET,
+  jwtSecret,
   accessTtlSeconds: num(process.env.ACCESS_TTL, 60 * 30), // 30 min
   refreshTtlSeconds: num(process.env.REFRESH_TTL, 60 * 60 * 24 * 30), // 30 days
 
@@ -46,8 +65,8 @@ export const env = {
   /** Outbound mail. Empty = log-only preview transport. */
   smtpUrl: process.env.SMTP_URL ?? '',
   smtpToken: process.env.SMTP_TOKEN ?? '',
-  /** Shared secret for signing instance-level exports. */
-  encryptionKey: process.env.ENCRYPTION_KEY ?? 'dev-only-encryption-key-change-me-32bytes',
+  /** Shared secret for encrypting secrets at rest and signing instance-level exports. */
+  encryptionKey,
   /** Allow any *authenticated* user to hit rate limits without a proxy in front. */
   trustProxy: process.env.TRUST_PROXY === '1',
   /**
