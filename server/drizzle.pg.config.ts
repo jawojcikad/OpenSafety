@@ -12,7 +12,7 @@ export default defineConfig({
     // Falls back to the throwaway credential used by the local dev container
     // (localhost only, port 55432). It is a development convenience with no
     // security value — always set POSTGRES_URL for anything real.
-    url: process.env.POSTGRES_URL ?? 'postgres://opensafety:opensafety@localhost:55432/opensafety',
+    url: process.env.POSTGRES_URL ?? 'postgres://fieldward:fieldward@localhost:55432/fieldward',
   },
   strict: true,
   verbose: true,

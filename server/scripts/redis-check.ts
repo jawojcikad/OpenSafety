@@ -26,7 +26,7 @@ function check(label: string, condition: boolean, detail?: unknown): void {
 }
 
 if (!url) {
-  console.error('No REDIS_URL — start the container first: docker start os-redis')
+  console.error('No REDIS_URL — start the container first: docker start fw-redis')
   process.exit(1)
 }
 
@@ -38,7 +38,7 @@ if (!publisher) process.exit(1)
 check('PING succeeds', await publisher.ping())
 
 /* --- scalar round-trips (exercises bulk-string and integer replies) --- */
-const key = `opensafety:check:${Date.now()}`
+const key = `fieldward:check:${Date.now()}`
 check('SET returns OK', (await publisher.command('SET', key, 'hello')) === 'OK')
 check('GET returns the value', (await publisher.command('GET', key)) === 'hello')
 check('a missing key is null', (await publisher.command('GET', `${key}:missing`)) === null)
@@ -73,7 +73,7 @@ try {
 check('a malformed command rejects', errorMessage.length > 0, errorMessage)
 
 /* --- pub/sub across two connections --- */
-const channel = `opensafety:check:${Date.now()}`
+const channel = `fieldward:check:${Date.now()}`
 const received: string[] = []
 const subscriber = getSubscriber(url)
 

@@ -107,7 +107,7 @@ const section = (title: string): void => console.log(`\n\x1b[1m${title}\x1b[0m`)
 /* ------------------------------------------------------------------ */
 
 async function main(): Promise<void> {
-  console.log(`\nOpenSafety smoke test → ${BASE}\n`)
+  console.log(`\nFieldward smoke test → ${BASE}\n`)
 
   // Data seeded before tenancy existed belongs to the default instance.
   await backfillUnscopedRows()
@@ -131,7 +131,7 @@ async function main(): Promise<void> {
   check(
     'GET /api/metrics emits valid Prometheus # TYPE lines without labels',
     metricsRes.status === 200 &&
-      metricsText.includes('# TYPE opensafety_uptime_seconds gauge') &&
+      metricsText.includes('# TYPE fieldward_uptime_seconds gauge') &&
       !/^# TYPE [^\s]+\{/m.test(metricsText),
     metricsText.slice(0, 300),
   )
@@ -141,14 +141,14 @@ async function main(): Promise<void> {
 
   const badLogin = await api('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email: 'anna@opensafety.dev', password: 'wrong-password' }),
+    body: JSON.stringify({ email: 'anna@fieldward.dev', password: 'wrong-password' }),
     expectStatus: 401,
   })
   check('wrong password is rejected', badLogin.status === 401)
 
   const login = await api<{ user: { id: string; role: string; email: string } }>('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email: 'anna@opensafety.dev', password: 'safety2026' }),
+    body: JSON.stringify({ email: 'anna@fieldward.dev', password: 'safety2026' }),
   })
   check('admin can sign in', login.status === 200 && login.body.user?.role === 'admin', login.body)
   const adminId = login.body.user?.id
@@ -340,7 +340,7 @@ async function main(): Promise<void> {
 
   const dupeEmail = await api('/api/users', {
     method: 'POST',
-    body: JSON.stringify({ name: 'Dupe', email: 'anna@opensafety.dev', password: 'safety2026', role: 'inspector' }),
+    body: JSON.stringify({ name: 'Dupe', email: 'anna@fieldward.dev', password: 'safety2026', role: 'inspector' }),
     expectStatus: 409,
   })
   check('duplicate emails are rejected', dupeEmail.status === 409)
@@ -418,7 +418,7 @@ async function main(): Promise<void> {
   const inspectorJar = new Session()
   await api('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email: 'piotr@opensafety.dev', password: 'safety2026' }),
+    body: JSON.stringify({ email: 'piotr@fieldward.dev', password: 'safety2026' }),
     jar: inspectorJar,
   })
   const forbidden = await api('/api/templates', {
@@ -517,7 +517,7 @@ async function main(): Promise<void> {
   const managerJar = new Session()
   await api('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email: 'marek@opensafety.dev', password: 'safety2026' }),
+    body: JSON.stringify({ email: 'marek@fieldward.dev', password: 'safety2026' }),
     jar: managerJar,
   })
   const managerAudit = await api('/api/audit?pageSize=5', { jar: managerJar })
@@ -585,7 +585,7 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
       serviceAccount: true,
     }),
   })
-  check('an API token can be minted', created.status === 201 && created.body.token.startsWith('os_pat_'), created.body)
+  check('an API token can be minted', created.status === 201 && created.body.token.startsWith('fw_pat_'), created.body)
 
   const listed = await api<{ tokens: { id: string; prefix: string }[]; availableScopes: string[] }>('/api/tokens')
   const listedToken = listed.body.tokens.find((row) => row.id === created.body.id)
@@ -663,7 +663,7 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
   })
   check('a token without webhook:manage cannot list webhooks', tokenListWebhooks.status === 403, tokenListWebhooks.body)
 
-  const garbage = await api('/api/sites', { jar: null, headers: { Authorization: 'Bearer os_pat_nope' }, expectStatus: 401 })
+  const garbage = await api('/api/sites', { jar: null, headers: { Authorization: 'Bearer fw_pat_nope' }, expectStatus: 401 })
   check('an unknown bearer token is rejected', garbage.status === 401)
 
   section('SCIM')
@@ -773,7 +773,7 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
   await db
     .delete(webhooks)
     .where(
-      inArray(webhooks.url, ['https://example.com/opensafety', 'http://example.com/hook']),
+      inArray(webhooks.url, ['https://example.com/fieldward', 'http://example.com/hook']),
     )
 
   const events = await api<{ events: string[]; signatureHeader: string }>('/api/webhooks/events')
@@ -819,7 +819,7 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
   const hook = await api<{ webhook: { id: string; url: string } }>('/api/webhooks', {
     method: 'POST',
     body: JSON.stringify({
-      url: 'https://example.com/opensafety',
+      url: 'https://example.com/fieldward',
       events: ['inspection.submitted', 'issue.created'],
       description: 'Smoke test sink',
     }),
@@ -903,9 +903,9 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
       method: 'PUT',
       body: JSON.stringify({
         issuer,
-        clientId: 'opensafety-smoke',
+        clientId: 'fieldward-smoke',
         clientSecret: 'super-secret-value',
-        emailDomain: 'opensafety.dev',
+        emailDomain: 'fieldward.dev',
         autoAssignByDomain: false,
         enabled: true,
       }),
@@ -950,7 +950,7 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
     const idClaims = {
       iss: 'https://idp.example.test',
       sub: 'user-123',
-      aud: 'opensafety-smoke',
+      aud: 'fieldward-smoke',
       nonce: 'n-123',
       exp: nowSec + 300,
       iat: nowSec,
@@ -966,7 +966,7 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
       token: `${rsaHead}.${rsaBody}.${rsaSig}`,
       keys: [rsaJwk],
       issuer: 'https://idp.example.test',
-      clientId: 'opensafety-smoke',
+      clientId: 'fieldward-smoke',
       nonce: 'n-123',
     })
     check('OIDC RS256 ID token verifies against JWKS', rsaVerified.sub === 'user-123')
@@ -983,7 +983,7 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
       token: `${ecHead}.${ecBody}.${ecSig}`,
       keys: [ecJwk],
       issuer: 'https://idp.example.test',
-      clientId: 'opensafety-smoke',
+      clientId: 'fieldward-smoke',
       nonce: 'n-123',
     })
     check('OIDC ES256 ID token verifies with IEEE P1363 signature', ecVerified.sub === 'user-123')
@@ -1072,7 +1072,7 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
     const secondJar = new Session()
     const secondLogin = await api<{ mfaRequired: boolean; mfaVerified: boolean }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email: 'marek@opensafety.dev', password: 'safety2026' }),
+      body: JSON.stringify({ email: 'marek@fieldward.dev', password: 'safety2026' }),
       jar: secondJar,
     })
     check('the login response advertises the second factor', secondLogin.status === 200 && secondLogin.body.mfaRequired === true && secondLogin.body.mfaVerified === false, secondLogin.body)
@@ -1110,7 +1110,7 @@ async function enterpriseSection(ids: EnterpriseIds & { adminId: string }): Prom
     const attackerJar = new Session()
     await api('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email: 'marek@opensafety.dev', password: 'safety2026' }),
+      body: JSON.stringify({ email: 'marek@fieldward.dev', password: 'safety2026' }),
       jar: attackerJar,
     })
     const bypassSetup = await api<{ error?: { code?: string } }>('/api/mfa/setup', {
@@ -1211,7 +1211,7 @@ async function tenantIsolationSection(adminId: string | undefined): Promise<void
   const jar = new Session()
   const signIn = await api('/api/auth/login', {
     method: 'POST',
-    body: JSON.stringify({ email: 'anna@opensafety.dev', password: 'safety2026' }),
+    body: JSON.stringify({ email: 'anna@fieldward.dev', password: 'safety2026' }),
     jar,
   })
   check('admin can sign in again for the isolation run', signIn.status === 200, signIn.body)

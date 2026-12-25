@@ -1,5 +1,5 @@
 /**
- * Canonical English content for the OpenSafety operations guide.
+ * Canonical English content for the Fieldward operations guide.
  *
  * This module is the single source of truth for every translatable string.
  * The other locales are declared as `LocaleDoc = typeof en`, so a missing,
@@ -17,13 +17,13 @@
 
 export const en = {
   meta: {
-    title: 'OpenSafety — Operations Guide',
+    title: 'Fieldward — Operations Guide',
     description:
-      'Documentation for every level of OpenSafety: field inspector, supervisor, instance administrator, platform operator and system operator.',
+      'Documentation for every level of Fieldward: field inspector, supervisor, instance administrator, platform operator and system operator.',
   },
 
   brand: {
-    name: 'OpenSafety',
+    name: 'Fieldward',
     sub: 'Operations guide',
   },
 
@@ -63,9 +63,9 @@ export const en = {
   },
 
   hero: {
-    eyebrow: 'OpenSafety',
+    eyebrow: 'Fieldward',
     h1: 'One platform, five levels of responsibility.',
-    lede: 'OpenSafety is a field-first safety operations system: inspections, corrective actions and compliance reporting. The same codebase runs as a single installation on one SQLite file, or as a multi-company cloud where each customer gets an encapsulated instance.',
+    lede: 'Fieldward is a field-first safety operations system: inspections, corrective actions and compliance reporting. The same codebase runs as a single installation on one SQLite file, or as a multi-company cloud where each customer gets an encapsulated instance.',
     lede2:
       'Because the audience ranges from a gloved hand holding a phone to a platform engineer restoring a fleet, this guide is split by level. Find your level below and read only that — the deeper levels assume the ones above them.',
     facts: [
@@ -76,14 +76,14 @@ export const en = {
     ],
     noteTitle: 'New here?',
     noteBody:
-      '`bun install && bun run setup && bun run dev` then open `http://localhost:5173`. Sign in as `anna@opensafety.dev` / `safety2026`. The seed creates 3 sites, 5 templates, ~110 inspections and ~220 corrective actions, so every chart and queue is already populated.',
+      '`bun install && bun run setup && bun run dev` then open `http://localhost:5173`. Sign in as `anna@fieldward.dev` / `safety2026`. The seed creates 3 sites, 5 templates, ~110 inspections and ~220 corrective actions, so every chart and queue is already populated.',
   },
 
   levels: {
     eyebrow: 'Choose your level',
     h2: 'Where do you fit?',
     note:
-      'Access in OpenSafety is decided by **permissions**, not by job title. A role is just a named bundle of permissions, and custom roles are ordinary permission sets. If you are unsure, start one level below what you think you need.',
+      'Access in Fieldward is decided by **permissions**, not by job title. A role is just a named bundle of permissions, and custom roles are ordinary permission sets. If you are unsure, start one level below what you think you need.',
     items: [
       {
         n: '1',
@@ -213,11 +213,11 @@ export const en = {
       },
       {
         title: 'API tokens',
-        body: 'Issue `os_pat_…` bearer tokens with explicit scopes and expiry. The secret is shown exactly once; the list shows only a prefix. Rotate and revoke without downtime.',
+        body: 'Issue `fw_pat_…` bearer tokens with explicit scopes and expiry. The secret is shown exactly once; the list shows only a prefix. Rotate and revoke without downtime.',
       },
       {
         title: 'Webhooks',
-        body: 'Signed outbound deliveries with an `X-OpenSafety-Signature` HMAC-SHA256 header, a replay window, exponential backoff, a delivery log and manual replay. Targets are checked against SSRF at registration *and* at delivery.',
+        body: 'Signed outbound deliveries with an `X-Fieldward-Signature` HMAC-SHA256 header, a replay window, exponential backoff, a delivery log and manual replay. Targets are checked against SSRF at registration *and* at delivery.',
       },
       {
         title: 'Audit and GDPR export',
@@ -518,7 +518,7 @@ export const en = {
       { v: 'NODE_ENV', d: 'development', n: '**Set to production** to enable CSP — the Vite dev server needs inline scripts.' },
       { v: 'PUBLIC_ORIGIN', d: '—', n: '**Required for OIDC.** The OAuth `redirect_uri` must match a registered value exactly.' },
       { v: 'PORT', d: '8787', n: 'API and, in single-process mode, the built SPA.' },
-      { v: 'DATABASE_PATH', d: 'server/data/safeguard.db', n: 'SQLite only. WAL mode.' },
+      { v: 'DATABASE_PATH', d: 'server/data/fieldward.db', n: 'SQLite only. WAL mode.' },
       { v: 'DB_DRIVER', d: 'sqlite', n: '`sqlite` or `postgres`.' },
       { v: 'POSTGRES_URL', d: '—', n: 'Required when `DB_DRIVER=postgres`.' },
       { v: 'POSTGRES_POOL_MAX', d: '10', n: 'Pool size per API process.' },
@@ -561,7 +561,7 @@ export const en = {
   },
 
   footer: {
-    left: '**OpenSafety** — MIT licensed. Self-host it, fork it.',
+    left: '**Fieldward** — MIT licensed. Self-host it, fork it.',
     right: 'Generated against the working tree on 1 October 2026.',
   },
 }

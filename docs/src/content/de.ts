@@ -1,5 +1,5 @@
 /**
- * German translation of the OpenSafety operations guide.
+ * German translation of the Fieldward operations guide.
  *
  * Identifiers stay verbatim — permission names, environment variables, CLI
  * commands and library names are things the reader types or greps, so
@@ -10,13 +10,13 @@ import type { LocaleDoc } from './en'
 
 export const de: LocaleDoc = {
   meta: {
-    title: 'OpenSafety — Betriebshandbuch',
+    title: 'Fieldward — Betriebshandbuch',
     description:
-      'Dokumentation für jede Ebene von OpenSafety: Prüfer vor Ort, Führungskraft, Instanzadministrator, Plattformbetreiber und Systembetreiber.',
+      'Dokumentation für jede Ebene von Fieldward: Prüfer vor Ort, Führungskraft, Instanzadministrator, Plattformbetreiber und Systembetreiber.',
   },
 
   brand: {
-    name: 'OpenSafety',
+    name: 'Fieldward',
     sub: 'Betriebshandbuch',
   },
 
@@ -56,9 +56,9 @@ export const de: LocaleDoc = {
   },
 
   hero: {
-    eyebrow: 'OpenSafety',
+    eyebrow: 'Fieldward',
     h1: 'Eine Plattform, fünf Verantwortungsebenen.',
-    lede: 'OpenSafety ist ein auf den Außeneinsatz ausgerichtetes System für Sicherheitsarbeit: Prüfungen, Korrekturmaßnahmen und Compliance-Berichte. Derselbe Code läuft als einzelne Installation auf einer SQLite-Datei oder als Multi-Mandanten-Cloud, in der jeder Kunde eine abgeschottete Instanz erhält.',
+    lede: 'Fieldward ist ein auf den Außeneinsatz ausgerichtetes System für Sicherheitsarbeit: Prüfungen, Korrekturmaßnahmen und Compliance-Berichte. Derselbe Code läuft als einzelne Installation auf einer SQLite-Datei oder als Multi-Mandanten-Cloud, in der jeder Kunde eine abgeschottete Instanz erhält.',
     lede2:
       'Da die Leserschaft von einer behandschuhten Hand mit Telefon bis zur Plattformingenieurin reicht, die eine Flotte wieder in Betrieb bringt, ist dieses Handbuch nach Ebenen gegliedert. Wählen Sie unten Ihre Ebene und lesen Sie nur diese — die tieferen Ebenen setzen die darüber voraus.',
     facts: [
@@ -69,13 +69,13 @@ export const de: LocaleDoc = {
     ],
     noteTitle: 'Neu hier?',
     noteBody:
-      '`bun install && bun run setup && bun run dev`, danach `http://localhost:5173` öffnen. Anmelden als `anna@opensafety.dev` / `safety2026`. Die Seed-Daten erzeugen 3 Standorte, 5 Vorlagen, rund 110 Prüfungen und rund 220 Korrekturmaßnahmen, sodass alle Diagramme und Warteschlangen schon gefüllt sind.',
+      '`bun install && bun run setup && bun run dev`, danach `http://localhost:5173` öffnen. Anmelden als `anna@fieldward.dev` / `safety2026`. Die Seed-Daten erzeugen 3 Standorte, 5 Vorlagen, rund 110 Prüfungen und rund 220 Korrekturmaßnahmen, sodass alle Diagramme und Warteschlangen schon gefüllt sind.',
   },
 
   levels: {
     eyebrow: 'Ebene auswählen',
     h2: 'Wo gehören Sie hin?',
-    note: 'Der Zugriff in OpenSafety richtet sich nach **Berechtigungen**, nicht nach der Stellenbezeichnung. Eine Rolle ist lediglich ein benannter Bündel von Berechtigungen, und benutzerdefinierte Rollen sind gewöhnliche Berechtigungsmengen. Im Zweifel eine Ebene tiefer anfangen als nötig.',
+    note: 'Der Zugriff in Fieldward richtet sich nach **Berechtigungen**, nicht nach der Stellenbezeichnung. Eine Rolle ist lediglich ein benannter Bündel von Berechtigungen, und benutzerdefinierte Rollen sind gewöhnliche Berechtigungsmengen. Im Zweifel eine Ebene tiefer anfangen als nötig.',
     items: [
       {
         n: '1',
@@ -205,11 +205,11 @@ export const de: LocaleDoc = {
       },
       {
         title: 'API-Tokens',
-        body: 'Bearer-Tokens `os_pat_…` mit expliziten Scopes und Ablauf ausstellen. Das Geheimnis wird genau einmal angezeigt; die Liste zeigt nur ein Präfix. Ohne Ausfallzeit rotieren und widerrufen.',
+        body: 'Bearer-Tokens `fw_pat_…` mit expliziten Scopes und Ablauf ausstellen. Das Geheimnis wird genau einmal angezeigt; die Liste zeigt nur ein Präfix. Ohne Ausfallzeit rotieren und widerrufen.',
       },
       {
         title: 'Webhooks',
-        body: 'Signierte Zustellungen mit `X-OpenSafety-Signature` (HMAC-SHA256), Replay-Fenster, exponentiellem Backoff, Zustellprotokoll und manueller Wiederholung. Ziele werden bei der Registrierung *und* bei der Zustellung gegen SSRF geprüft.',
+        body: 'Signierte Zustellungen mit `X-Fieldward-Signature` (HMAC-SHA256), Replay-Fenster, exponentiellem Backoff, Zustellprotokoll und manueller Wiederholung. Ziele werden bei der Registrierung *und* bei der Zustellung gegen SSRF geprüft.',
       },
       {
         title: 'Audit und GDPR-Export',
@@ -510,7 +510,7 @@ export const de: LocaleDoc = {
       { v: 'NODE_ENV', d: 'development', n: '**Auf production setzen**, um die CSP zu aktivieren — der Vite-Dev-Server braucht Inline-Skripte.' },
       { v: 'PUBLIC_ORIGIN', d: '—', n: '**Für OIDC erforderlich.** Die OAuth-`redirect_uri` muss exakt einem registrierten Wert entsprechen.' },
       { v: 'PORT', d: '8787', n: 'API und im Ein-Prozess-Modus die gebaute SPA.' },
-      { v: 'DATABASE_PATH', d: 'server/data/safeguard.db', n: 'Nur SQLite. WAL-Modus.' },
+      { v: 'DATABASE_PATH', d: 'server/data/fieldward.db', n: 'Nur SQLite. WAL-Modus.' },
       { v: 'DB_DRIVER', d: 'sqlite', n: '`sqlite` oder `postgres`.' },
       { v: 'POSTGRES_URL', d: '—', n: 'Erforderlich bei `DB_DRIVER=postgres`.' },
       { v: 'POSTGRES_POOL_MAX', d: '10', n: 'Poolgröße pro API-Prozess.' },
@@ -553,7 +553,7 @@ export const de: LocaleDoc = {
   },
 
   footer: {
-    left: '**OpenSafety** — MIT-Lizenz. Selbst betreiben, forken.',
+    left: '**Fieldward** — MIT-Lizenz. Selbst betreiben, forken.',
     right: 'Erzeugt aus dem Arbeitsbaum vom 1. Oktober 2026.',
   },
 }

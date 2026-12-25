@@ -73,7 +73,7 @@ function makePool(connectionString: string): Pool {
     // Fail fast instead of hanging a request when the database is unreachable.
     connectionTimeoutMillis: 5_000,
     idleTimeoutMillis: 30_000,
-    application_name: 'opensafety',
+    application_name: 'fieldward',
   })
 }
 

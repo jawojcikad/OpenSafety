@@ -72,7 +72,7 @@ function serializeDelivery(row: DeliveryRow) {
  * ------------------------------------------------------------------ */
 
 routes.get('/events', (c) =>
-  c.json({ events: WEBHOOK_EVENTS, signingAlgorithm: 'sha256', signatureHeader: 'X-OpenSafety-Signature' }),
+  c.json({ events: WEBHOOK_EVENTS, signingAlgorithm: 'sha256', signatureHeader: 'X-Fieldward-Signature' }),
 )
 
 routes.get('/', requirePermission('webhook:manage'), async (c) => {

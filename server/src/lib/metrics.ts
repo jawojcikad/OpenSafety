@@ -37,7 +37,7 @@ export function observeRequest(path: string, method: string, status: number, sec
     if (seconds <= DEFAULT_BUCKETS[i]!) histogram.counts[i] += 1
   }
 
-  increment(`opensafety_requests_total{${labels}}`)
+  increment(`fieldward_requests_total{${labels}}`)
 }
 
 export function increment(name: string, by = 1): void {
@@ -51,13 +51,13 @@ export function gauge(name: string, read: () => number): void {
 export function metrics(): string {
   const lines: string[] = []
 
-  lines.push('# HELP opensafety_uptime_seconds Process uptime.')
-  lines.push('# TYPE opensafety_uptime_seconds gauge')
-  lines.push(`opensafety_uptime_seconds ${process.uptime().toFixed(3)}`)
+  lines.push('# HELP fieldward_uptime_seconds Process uptime.')
+  lines.push('# TYPE fieldward_uptime_seconds gauge')
+  lines.push(`fieldward_uptime_seconds ${process.uptime().toFixed(3)}`)
 
-  lines.push('# HELP opensafety_memory_rss_bytes Resident set size.')
-  lines.push('# TYPE opensafety_memory_rss_bytes gauge')
-  lines.push(`opensafety_memory_rss_bytes ${process.memoryUsage.rss()}`)
+  lines.push('# HELP fieldward_memory_rss_bytes Resident set size.')
+  lines.push('# TYPE fieldward_memory_rss_bytes gauge')
+  lines.push(`fieldward_memory_rss_bytes ${process.memoryUsage.rss()}`)
 
   // Prometheus requires `# TYPE <metric_name> <type>` once per metric family,
   // using the bare metric name without any `{labels}`.

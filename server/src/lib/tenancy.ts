@@ -19,7 +19,7 @@ import { newId } from './ids'
 import { permissionsForRole, sanitisePermissions } from './permissions'
 
 export const DEFAULT_ORG_SLUG = 'default'
-export const BASE_DOMAIN = process.env.BASE_DOMAIN ?? 'opensafety.app'
+export const BASE_DOMAIN = process.env.BASE_DOMAIN ?? 'fieldward.app'
 
 /** The tenant attached to every request. */
 export interface TenantContext {
@@ -152,7 +152,7 @@ export async function ensureDefaultOrg(): Promise<TenantContext> {
   const existing = await findOrgBySlug(DEFAULT_ORG_SLUG)
   if (existing) return existing
   return createOrganization({
-    name: 'OpenSafety Demo',
+    name: 'Fieldward Demo',
     slug: DEFAULT_ORG_SLUG,
     plan: 'business',
     locale: 'en',
@@ -286,7 +286,7 @@ export async function upsertMembership(input: {
  * ------------------------------------------------------------------ */
 
 /**
- * acme.opensafety.app → "acme". Returns null for bare/localhost hosts so local
+ * acme.fieldward.app → "acme". Returns null for bare/localhost hosts so local
  * development keeps working without a wildcard DNS entry.
  */
 export function slugFromHost(host: string | null | undefined): string | null {

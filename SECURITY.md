@@ -22,7 +22,7 @@ the issue is reproduced.
 
 ## Production Deployment Checklist
 
-Before exposing OpenSafety to a network:
+Before exposing Fieldward to a network:
 
 1. Set `NODE_ENV=production`.
 2. Set `JWT_SECRET` and `ENCRYPTION_KEY` to independent random strings of at least 32 characters (startup refuses to boot in production otherwise).

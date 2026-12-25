@@ -1,6 +1,6 @@
-# Contributing to OpenSafety
+# Contributing to Fieldward
 
-Thank you for contributing to OpenSafety!
+Thank you for contributing to Fieldward!
 
 ## Prerequisites
 
@@ -16,7 +16,7 @@ bun run dev
 ```
 
 This starts the API on `http://localhost:8787` and the Vite dev server on `http://localhost:5173`.
-Demo accounts are seeded for local development (`anna@opensafety.dev` / `safety2026`).
+Demo accounts are seeded for local development (`anna@fieldward.dev` / `safety2026`).
 
 ## Verification Before Opening a PR
 

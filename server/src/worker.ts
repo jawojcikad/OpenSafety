@@ -64,7 +64,7 @@ async function scheduleRecurringJobs(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  console.log(`\n  OpenSafety worker  ${WORKER_ID}`)
+  console.log(`\n  Fieldward worker  ${WORKER_ID}`)
   console.log(`  env: ${JSON.stringify(describeEnv())}`)
 
   const depth = await queueDepth()

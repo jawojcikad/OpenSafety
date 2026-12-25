@@ -18,7 +18,7 @@ WORKDIR /app
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8787 \
-    DATABASE_PATH=/data/opensafety.db \
+    DATABASE_PATH=/data/fieldward.db \
     UPLOAD_DIR=/data/uploads
 
 COPY --from=builder /app/package.json /app/bun.lock ./

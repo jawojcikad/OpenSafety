@@ -492,7 +492,7 @@ CREATE INDEX `webhooks_org_idx` ON `webhooks` (`org_id`);
  * ------------------------------------------------------------------ */
 INSERT OR IGNORE INTO organizations (id, name, slug, plan, status, isolation_mode, data_region,
   default_locale, default_timezone, branding, limits, features, settings, created_at, updated_at)
-VALUES ('org_default', 'OpenSafety Demo', 'default', 'business', 'active', 'shared', 'eu-central-1',
+VALUES ('org_default', 'Fieldward Demo', 'default', 'business', 'active', 'shared', 'eu-central-1',
   'en', 'Europe/Warsaw', '{"logoUploadId":null,"primaryColor":"#38bdf8","accentColor":"#34d399","emailSenderName":null,"supportUrl":null}',
   '{"seats":200,"sites":250,"inspectionsPerMonth":100000,"storageMb":200000,"webhooks":10,"apiCallsPerDay":500000}',
   '{"sso":true,"scim":false,"mfaRequired":false,"approvals":true,"whiteLabel":false,"dataResidency":false,"apiAccess":true,"webhooks":true}',

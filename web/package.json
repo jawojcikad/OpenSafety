@@ -1,5 +1,5 @@
 {
-  "name": "@opensafety/web",
+  "name": "@fieldward/web",
   "version": "1.0.0",
   "private": true,
   "type": "module",

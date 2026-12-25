@@ -25,7 +25,7 @@ const routes = new Hono<AppEnv>()
 routes.use('*', requireAuth)
 
 /** Literal that makes a token recognisable in logs and secret scanners. */
-export const TOKEN_SCHEME = 'os_pat_'
+export const TOKEN_SCHEME = 'fw_pat_'
 /** Number of leading characters kept in `prefix` to narrow the lookup. */
 const PREFIX_LENGTH = 12
 const MAX_TTL_DAYS = 3650
@@ -111,7 +111,7 @@ export async function authenticateApiToken(secret: string): Promise<ApiTokenPrin
 
 /**
  * Alternative to the session cookie for `/api/v1`: authenticates a request
- * from `Authorization: Bearer os_pat_…` and binds it to the token's instance.
+ * from `Authorization: Bearer fw_pat_…` and binds it to the token's instance.
  *
  * Mount it *before* `requireAuth` — a request without an Authorization header
  * is passed through so cookie sessions keep working, but a request that

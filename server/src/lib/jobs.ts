@@ -56,7 +56,7 @@ async function exportInstance(job: JobRow): Promise<Record<string, unknown>> {
 
   const bundle: Record<string, unknown> = {
     exportedAt: new Date().toISOString(),
-    generator: 'OpenSafety 1.0',
+    generator: 'Fieldward 1.0',
     instance: org
       ? {
           id: org.id,
@@ -215,11 +215,11 @@ async function deliverWebhook(job: JobRow): Promise<Record<string, unknown>> {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': 'OpenSafety-Webhook/1.0',
-        'X-OpenSafety-Event': delivery.event,
-        'X-OpenSafety-Delivery': delivery.id,
-        'X-OpenSafety-Timestamp': String(timestamp),
-        'X-OpenSafety-Signature': `sha256=${signature}`,
+        'User-Agent': 'Fieldward-Webhook/1.0',
+        'X-Fieldward-Event': delivery.event,
+        'X-Fieldward-Delivery': delivery.id,
+        'X-Fieldward-Timestamp': String(timestamp),
+        'X-Fieldward-Signature': `sha256=${signature}`,
       },
       body,
       // Do not follow 3xx redirects: a public host redirecting to 169.254.169.254

@@ -12,7 +12,7 @@
  * failures are not fatal: the session stays bound to whatever the server picks.
  */
 
-const STORAGE_KEY = 'opensafety.orgSlug'
+const STORAGE_KEY = 'fieldward.orgSlug'
 
 /** Mirrors the server's slug rules closely enough to reject obvious junk. */
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,47}$/

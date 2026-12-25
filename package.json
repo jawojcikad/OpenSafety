@@ -1,9 +1,9 @@
 {
-  "name": "opensafety",
+  "name": "fieldward",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "OpenSafety \u2014 field-first safety operations platform (inspections, CAPA, offline mobile)",
+  "description": "Fieldward \u2014 field-first safety operations platform (inspections, CAPA, offline mobile)",
   "workspaces": [
     "server",
     "web"

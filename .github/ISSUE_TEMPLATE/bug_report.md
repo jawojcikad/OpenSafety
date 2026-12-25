@@ -1,6 +1,6 @@
 ---
 name: Bug report
-about: Report a defect or unexpected behaviour in OpenSafety
+about: Report a defect or unexpected behaviour in Fieldward
 title: '[Bug]: '
 labels: bug
 ---

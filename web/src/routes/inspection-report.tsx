@@ -436,7 +436,7 @@ export default function InspectionReportPage() {
       </Card>
 
       <p className="no-print mt-6 text-center text-[11px] text-faint">
-        {inspection.code} · {t('report.generatedAt', { when: formatDateTime(new Date()) })} · OpenSafety
+        {inspection.code} · {t('report.generatedAt', { when: formatDateTime(new Date()) })} · Fieldward
       </p>
 
       {/* Edit notes */}

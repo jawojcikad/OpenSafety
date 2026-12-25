@@ -36,7 +36,7 @@ const checks: [string, boolean][] = [
   ['one step back still accepted (±1 window)', verifyTotp(secret, totp(secret, now - 30_000))],
   ['ten steps back rejected', !verifyTotp(secret, totp(secret, now - 300_000))],
   ['base32 round trip', base32Decode(secret).length === 20],
-  ['otpauth uri well formed', otpauthUri({ secret, account: 'a@b.c', issuer: 'OpenSafety' }).startsWith('otpauth://totp/')],
+  ['otpauth uri well formed', otpauthUri({ secret, account: 'a@b.c', issuer: 'Fieldward' }).startsWith('otpauth://totp/')],
 ]
 
 for (const [label, ok] of checks) {

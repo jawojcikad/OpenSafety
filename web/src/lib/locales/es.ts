@@ -380,7 +380,7 @@ export const es: Dictionary = {
   /* --- inspection report ----------------------------------------------- */
   'report.loading': 'Cargando el informe…',
   'report.notFound': 'Inspección no encontrada',
-  'report.printHeader': 'OpenSafety — informe de inspección',
+  'report.printHeader': 'Fieldward — informe de inspección',
   'report.backLink': '← Todas las inspecciones',
   'report.exportCsv': 'Exportar CSV',
   'report.reInspect': 'Volver a inspeccionar',
@@ -1137,7 +1137,7 @@ export const es: Dictionary = {
   'platform.feature.approvals': 'Aprobaciones',
   'platform.feature.approvalsDesc': 'El trabajo crítico necesita una segunda aprobación.',
   'platform.feature.whiteLabel': 'Marca propia',
-  'platform.feature.whiteLabelDesc': 'La marca de la instancia sustituye el nombre OpenSafety.',
+  'platform.feature.whiteLabelDesc': 'La marca de la instancia sustituye el nombre Fieldward.',
   'platform.feature.dataResidency': 'Residencia de datos',
   'platform.feature.dataResidencyDesc': 'Fija esta instancia a una región.',
   'platform.feature.apiAccess': 'Acceso a la API',
@@ -1233,7 +1233,7 @@ export const es: Dictionary = {
   'security.mfa.loadError': 'No se pudieron cargar tus autenticadores: {message}',
   'security.mfa.secretTitle': 'Este secreto se muestra una sola vez',
   'security.mfa.secretBody':
-    'Escanea el código o escribe el secreto en tu autenticador ahora. OpenSafety solo guarda una copia cifrada y nunca podrá volver a mostrarlo.',
+    'Escanea el código o escribe el secreto en tu autenticador ahora. Fieldward solo guarda una copia cifrada y nunca podrá volver a mostrarlo.',
   'security.mfa.secretLabel': 'Secreto de configuración',
   'security.mfa.scanHint': 'Escanea esto con tu aplicación de autenticación o escribe el secreto a mano.',
   'security.mfa.code': 'Código de seis dígitos',
@@ -1275,7 +1275,7 @@ export const es: Dictionary = {
   'security.tokens.mintedTitle': 'Tu token nuevo',
   'security.tokens.mintedOnce': 'Se muestra una vez',
   'security.tokens.mintedBody':
-    'OpenSafety solo guarda su hash, así que nadie —ni siquiera el soporte— podrá volver a mostrarlo. Cópialo ahora.',
+    'Fieldward solo guarda su hash, así que nadie —ni siquiera el soporte— podrá volver a mostrarlo. Cópialo ahora.',
   'security.tokens.tokenLabel': 'Token',
   'security.tokens.stored': 'Guardado',
   'security.tokens.empty': 'No hay tokens de API',
@@ -1316,7 +1316,7 @@ export const es: Dictionary = {
   'security.webhooks.subtitle': 'Envía eventos a otro sistema cuando pase algo aquí',
   'security.webhooks.create': 'Añadir destino',
   'security.webhooks.createTitle': 'Añadir un webhook',
-  'security.webhooks.createDescription': 'Cada entrega va firmada, así el receptor puede demostrar que vino de OpenSafety.',
+  'security.webhooks.createDescription': 'Cada entrega va firmada, así el receptor puede demostrar que vino de Fieldward.',
   'security.webhooks.url': 'URL del destino',
   'security.webhooks.events': 'Eventos',
   'security.webhooks.eventsRequired': 'Suscríbete al menos a un evento',
@@ -1352,7 +1352,7 @@ export const es: Dictionary = {
   'security.webhooks.secretTitle': 'Secreto de firma',
   'security.webhooks.secretOnce': 'Se muestra una vez',
   'security.webhooks.secretBody':
-    'Esta es la única copia. Sin ella el receptor no puede verificar una entrega, y OpenSafety nunca volverá a mostrarla.',
+    'Esta es la única copia. Sin ella el receptor no puede verificar una entrega, y Fieldward nunca volverá a mostrarla.',
   'security.webhooks.secretLabel': 'Secreto de firma',
   'security.webhooks.secretStored': 'Guardado',
   'security.schedules.title': 'Programaciones',

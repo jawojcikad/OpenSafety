@@ -3,13 +3,13 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: opensafety
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opensafety}
-      POSTGRES_DB: opensafety
+      POSTGRES_USER: fieldward
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fieldward}
+      POSTGRES_DB: fieldward
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U opensafety']
+      test: ['CMD-SHELL', 'pg_isready -U fieldward']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -32,7 +32,7 @@ services:
       NODE_ENV: production
       PORT: 8787
       DB_DRIVER: postgres
-      POSTGRES_URL: postgres://opensafety:${POSTGRES_PASSWORD:-opensafety}@postgres:5432/opensafety
+      POSTGRES_URL: postgres://fieldward:${POSTGRES_PASSWORD:-fieldward}@postgres:5432/fieldward
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (>= 32 chars) in .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY (>= 32 chars) in .env}
@@ -53,7 +53,7 @@ services:
     environment:
       NODE_ENV: production
       DB_DRIVER: postgres
-      POSTGRES_URL: postgres://opensafety:${POSTGRES_PASSWORD:-opensafety}@postgres:5432/opensafety
+      POSTGRES_URL: postgres://fieldward:${POSTGRES_PASSWORD:-fieldward}@postgres:5432/fieldward
       REDIS_URL: redis://redis:6379
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (>= 32 chars) in .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY (>= 32 chars) in .env}

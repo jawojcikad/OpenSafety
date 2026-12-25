@@ -21,7 +21,7 @@ const startedAt = Date.now()
 
 /** Liveness: is the process up? Never touches the database. */
 routes.get('/health', (c) =>
-  c.json({ ok: true, service: 'opensafety', version: '1.1.0', uptimeSeconds: Math.round(process.uptime()) }),
+  c.json({ ok: true, service: 'fieldward', version: '1.1.0', uptimeSeconds: Math.round(process.uptime()) }),
 )
 
 /** True when the shared cache answers, without letting a failure escape. */
@@ -114,10 +114,10 @@ export default routes
 export const openApiDocument = {
   openapi: '3.1.0',
   info: {
-    title: 'OpenSafety API',
+    title: 'Fieldward API',
     version: '1.1.0',
     description:
-      'Multi-instance safety operations API. Every request is scoped to one instance, resolved from the `X-Org-Slug` header, the request hostname, or the caller’s session. Authenticate with the httpOnly session cookie, or with `Authorization: Bearer os_pat_…` on `/api/v1`.',
+      'Multi-instance safety operations API. Every request is scoped to one instance, resolved from the `X-Org-Slug` header, the request hostname, or the caller’s session. Authenticate with the httpOnly session cookie, or with `Authorization: Bearer fw_pat_…` on `/api/v1`.',
     license: { name: 'MIT' },
   },
   servers: [{ url: '/api', description: 'This instance' }],
@@ -132,8 +132,8 @@ export const openApiDocument = {
   ],
   components: {
     securitySchemes: {
-      sessionCookie: { type: 'apiKey', in: 'cookie', name: 'os_at' },
-      bearerToken: { type: 'http', scheme: 'bearer', description: 'API token (os_pat_…)' },
+      sessionCookie: { type: 'apiKey', in: 'cookie', name: 'fw_at' },
+      bearerToken: { type: 'http', scheme: 'bearer', description: 'API token (fw_pat_…)' },
     },
     parameters: {
       orgSlug: {
@@ -435,7 +435,7 @@ export const openApiRoutes = new Hono<AppEnv>()
 openApiRoutes.get('/openapi.json', (c) => c.json(openApiDocument))
 openApiRoutes.get('/docs', (c) =>
   c.html(
-    `<!doctype html><html><head><meta charset="utf-8"><title>OpenSafety API</title>
+    `<!doctype html><html><head><meta charset="utf-8"><title>Fieldward API</title>
      <meta name="viewport" content="width=device-width,initial-scale=1">
      <style>body{font:15px/1.6 ui-sans-serif,system-ui;background:#070b14;color:#e8eefb;margin:0;padding:40px}main{max-width:900px;margin:auto}
      h1{font-size:24px}a{color:#38bdf8}code{background:#131e33;padding:2px 6px;border-radius:4px;font-size:13px}
@@ -443,7 +443,7 @@ openApiRoutes.get('/docs', (c) =>
      .op{border-top:1px solid #223350;padding:14px 0}.m{display:inline-block;min-width:64px;font-weight:700}
      .get{color:#34d399}.post{color:#38bdf8}.patch{color:#fbbf24}.delete{color:#fb7185}</style></head>
      <body><main>
-     <h1>OpenSafety API</h1>
+     <h1>Fieldward API</h1>
      <p class="tag">OpenAPI ${openApiDocument.openapi}</p>
      <p>Machine-readable description: <a href="/api/openapi.json">/api/openapi.json</a></p>
      ${Object.entries(openApiDocument.paths)

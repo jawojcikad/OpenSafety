@@ -42,7 +42,7 @@ export function ErrorNotice({
 
 /**
  * A one-shot warning for values the server will never hand back — a TOTP
- * secret, a set of recovery codes, a freshly minted `os_pat_…`. Closing the
+ * secret, a set of recovery codes, a freshly minted `fw_pat_…`. Closing the
  * panel is what loses them, and the copy says so before the user does.
  */
 export function ShowOnceBanner({ title, children, className }: { title: ReactNode; children?: ReactNode; className?: string }) {

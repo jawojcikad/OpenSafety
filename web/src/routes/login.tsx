@@ -12,9 +12,9 @@ const SHOW_DEMO_ACCOUNTS = import.meta.env.DEV
 
 /** The role is the server's enum; only the rendered label is translated. */
 const DEMO_ACCOUNTS = [
-  { email: 'anna@opensafety.dev', role: 'admin', detailKey: 'login.detailAdmin' },
-  { email: 'marek@opensafety.dev', role: 'manager', detailKey: 'login.detailManager' },
-  { email: 'piotr@opensafety.dev', role: 'inspector', detailKey: 'login.detailInspector' },
+  { email: 'anna@fieldward.dev', role: 'admin', detailKey: 'login.detailAdmin' },
+  { email: 'marek@fieldward.dev', role: 'manager', detailKey: 'login.detailManager' },
+  { email: 'piotr@fieldward.dev', role: 'inspector', detailKey: 'login.detailInspector' },
 ] as const
 const DEMO_PASSWORD = 'safety2026'
 
@@ -25,7 +25,7 @@ export default function LoginPage() {
   const { t } = useI18n()
 
   const [name, setName] = useState('')
-  const [email, setEmail] = useState(!needsBootstrap && SHOW_DEMO_ACCOUNTS ? 'anna@opensafety.dev' : '')
+  const [email, setEmail] = useState(!needsBootstrap && SHOW_DEMO_ACCOUNTS ? 'anna@fieldward.dev' : '')
   const [password, setPassword] = useState(!needsBootstrap && SHOW_DEMO_ACCOUNTS ? DEMO_PASSWORD : '')
   const [mfaStep, setMfaStep] = useState(false)
   const [mfaCode, setMfaCode] = useState('')
@@ -107,7 +107,7 @@ export default function LoginPage() {
               <path d="m9 12 2 2 4-4" strokeLinecap="round" />
             </svg>
           </span>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink">OpenSafety</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">Fieldward</h1>
           <p className="mt-1.5 text-sm text-muted">
             {t('login.tagline')}
           </p>

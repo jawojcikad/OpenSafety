@@ -331,7 +331,7 @@ export default function InstanceSettingsPage() {
               <Input
                 value={supportUrl}
                 onChange={(event) => { setSupportUrl(event.target.value); mark('branding') }}
-                placeholder="https://support.example.com/opensafety"
+                placeholder="https://support.example.com/fieldward"
                 inputMode="url"
               />
             </Field>

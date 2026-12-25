@@ -244,7 +244,7 @@ export const platform = {
 
 export const tokens = {
   list: () => api.get<{ tokens: ApiToken[]; availableScopes: string[] }>('/api/tokens'),
-  /** The plaintext `os_pat_…` is present on the response exactly once. */
+  /** The plaintext `fw_pat_…` is present on the response exactly once. */
   create: (body: { name: string; scopes: string[]; expiresInDays?: number; serviceAccount?: boolean }) =>
     api.post<ApiToken & { token: string }>('/api/tokens', body),
   revoke: (id: string) => api.delete<{ ok: boolean; token: ApiToken }>(`/api/tokens/${id}`),

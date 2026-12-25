@@ -13,13 +13,13 @@
  * be set before anything is imported; re-importing the modules would not rebind
  * an already-initialised handle.
  */
-process.env.DATABASE_PATH = '/tmp/opensafety-audit-chain-check.db'
+process.env.DATABASE_PATH = '/tmp/fieldward-audit-chain-check.db'
 
 import { cpSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { Database } from 'bun:sqlite'
 
-const source = resolve(new URL('../data/safeguard.db', import.meta.url).pathname)
+const source = resolve(new URL('../data/fieldward.db', import.meta.url).pathname)
 const scratch = process.env.DATABASE_PATH
 
 let passed = 0

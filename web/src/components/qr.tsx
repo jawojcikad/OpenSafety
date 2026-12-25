@@ -97,7 +97,7 @@ export function QrLabel({
     >
       <div className="flex flex-col items-center gap-3 py-2">
         <div ref={ref} className="print-block flex flex-col items-center gap-2 rounded-xl border border-edge bg-white p-5">
-          <p className="text-xs font-bold tracking-[0.2em] text-[#0b1220] uppercase">OpenSafety</p>
+          <p className="text-xs font-bold tracking-[0.2em] text-[#0b1220] uppercase">Fieldward</p>
           <QrCode value={value} size={size} />
           <p className="max-w-[240px] text-center text-sm font-semibold text-[#0b1220]">{title}</p>
           {subtitle ? <p className="text-xs text-[#4a5a75]">{subtitle}</p> : null}

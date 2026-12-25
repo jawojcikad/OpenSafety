@@ -34,7 +34,7 @@ const refreshLimiter = rateLimit({ scope: 'auth:refresh', windowMs: 60_000, max:
 auth.get('/status', async (c) => {
   const [row] = await db.select({ value: count() }).from(users)
   return c.json({
-    appName: 'OpenSafety',
+    appName: 'Fieldward',
     needsBootstrap: (row?.value ?? 0) === 0,
   })
 })

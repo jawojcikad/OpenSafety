@@ -147,7 +147,7 @@ export function createApp(): Hono<AppEnv> {
 
   // Public client capability summary — never expose filesystem paths or secret state.
   app.get('/api/config', (c) =>
-    c.json({ service: 'opensafety', version: '1.1.0', features: { offline: true, sse: true, qr: true } }),
+    c.json({ service: 'fieldward', version: '1.1.0', features: { offline: true, sse: true, qr: true } }),
   )
 
   app.route('/api/auth', authRoutes)
@@ -272,7 +272,7 @@ if (isEntrypoint) {
     idleTimeout: 120,
   })
 
-  console.log(`\n  OpenSafety API  →  http://localhost:${server.port}`)
+  console.log(`\n  Fieldward API  →  http://localhost:${server.port}`)
   console.log(`  health          →  http://localhost:${server.port}/api/health`)
   console.log(`  web build       →  ${existsSync(env.webDist) ? env.webDist : 'not built (run: cd web && bun run build)'}\n`)
 

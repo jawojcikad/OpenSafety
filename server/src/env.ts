@@ -12,7 +12,7 @@ const num = (value: string | undefined, fallback: number) => {
   return Number.isFinite(parsed) ? parsed : fallback
 }
 
-const DEFAULT_SECRET = 'dev-only-insecure-secret-change-me-opensafety'
+const DEFAULT_SECRET = 'dev-only-insecure-secret-change-me-fieldward'
 const DEFAULT_ENCRYPTION_KEY = 'dev-only-encryption-key-change-me-32bytes'
 
 const nonEmpty = (value: string | undefined, fallback: string): string => {
@@ -47,7 +47,7 @@ export const env = {
   host: process.env.HOST ?? '0.0.0.0',
   port: num(process.env.PORT, 8787),
 
-  databasePath: nonEmpty(process.env.DATABASE_PATH, resolve(repoRoot, 'server/data/safeguard.db')),
+  databasePath: nonEmpty(process.env.DATABASE_PATH, resolve(repoRoot, 'server/data/fieldward.db')),
   uploadDir: nonEmpty(process.env.UPLOAD_DIR, resolve(repoRoot, 'server/data/uploads')),
 
   jwtSecret,

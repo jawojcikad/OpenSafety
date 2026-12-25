@@ -1,5 +1,5 @@
 /**
- * Contenido en español de la guía de operaciones de OpenSafety.
+ * Contenido en español de la guía de operaciones de Fieldward.
  *
  * Marcado en línea conservado literalmente: `backticks` → <code>,
  * **doble asterisco** → <strong>, *asterisco simple* → <em>.
@@ -13,13 +13,13 @@ import type { LocaleDoc } from './en'
 
 export const es: LocaleDoc = {
   meta: {
-    title: 'OpenSafety — Guía de operaciones',
+    title: 'Fieldward — Guía de operaciones',
     description:
-      'Documentación para todos los niveles de OpenSafety: inspector de campo, supervisor, administrador de instancia, operador de plataforma y operador de sistema.',
+      'Documentación para todos los niveles de Fieldward: inspector de campo, supervisor, administrador de instancia, operador de plataforma y operador de sistema.',
   },
 
   brand: {
-    name: 'OpenSafety',
+    name: 'Fieldward',
     sub: 'Guía de operaciones',
   },
 
@@ -59,9 +59,9 @@ export const es: LocaleDoc = {
   },
 
   hero: {
-    eyebrow: 'OpenSafety',
+    eyebrow: 'Fieldward',
     h1: 'Una plataforma, cinco niveles de responsabilidad.',
-    lede: 'OpenSafety es un sistema de operaciones de seguridad pensado para el trabajo de campo: inspecciones, acciones correctivas e informes de cumplimiento. El mismo código se ejecuta como una instalación única sobre un archivo SQLite o como una nube multiempresa donde cada cliente recibe una instancia encapsulada.',
+    lede: 'Fieldward es un sistema de operaciones de seguridad pensado para el trabajo de campo: inspecciones, acciones correctivas e informes de cumplimiento. El mismo código se ejecuta como una instalación única sobre un archivo SQLite o como una nube multiempresa donde cada cliente recibe una instancia encapsulada.',
     lede2:
       'Como el lector va desde una mano con guantes que sostiene un teléfono hasta un ingeniero que restaura una flota, esta guía se divide por niveles. Busque su nivel más abajo y lea solo esa parte — los niveles más profundos dan por sabido lo que hay por encima.',
     facts: [
@@ -72,14 +72,14 @@ export const es: LocaleDoc = {
     ],
     noteTitle: '¿Nuevo aquí?',
     noteBody:
-      'Ejecute `bun install && bun run setup && bun run dev` y abra `http://localhost:5173`. Inicie sesión como `anna@opensafety.dev` / `safety2026`. La carga inicial crea 3 sedes, 5 plantillas, ~110 inspecciones y ~220 acciones correctivas, así que todos los gráficos y colas ya tienen datos.',
+      'Ejecute `bun install && bun run setup && bun run dev` y abra `http://localhost:5173`. Inicie sesión como `anna@fieldward.dev` / `safety2026`. La carga inicial crea 3 sedes, 5 plantillas, ~110 inspecciones y ~220 acciones correctivas, así que todos los gráficos y colas ya tienen datos.',
   },
 
   levels: {
     eyebrow: 'Elija su nivel',
     h2: '¿En qué nivel encaja usted?',
     note:
-      'En OpenSafety el acceso lo deciden los **permisos**, no el cargo. Un rol es solo un conjunto de permisos con nombre, y los roles personalizados son conjuntos de permisos corrientes. Si tiene dudas, empiece un nivel por debajo del que cree necesitar.',
+      'En Fieldward el acceso lo deciden los **permisos**, no el cargo. Un rol es solo un conjunto de permisos con nombre, y los roles personalizados son conjuntos de permisos corrientes. Si tiene dudas, empiece un nivel por debajo del que cree necesitar.',
     items: [
       {
         n: '1',
@@ -209,11 +209,11 @@ export const es: LocaleDoc = {
       },
       {
         title: 'Tokens de API',
-        body: 'Emita tokens bearer `os_pat_…` con ámbitos y caducidad explícitos. El secreto se muestra una sola vez; la lista solo muestra un prefijo. Rote y revoque sin interrupciones.',
+        body: 'Emita tokens bearer `fw_pat_…` con ámbitos y caducidad explícitos. El secreto se muestra una sola vez; la lista solo muestra un prefijo. Rote y revoque sin interrupciones.',
       },
       {
         title: 'Webhooks',
-        body: 'Envíos salientes firmados con una cabecera `X-OpenSafety-Signature` HMAC-SHA256, una ventana antirepetición, reintento exponencial, un registro de entregas y reenvío manual. Los destinos se comprueban contra SSRF al registrarlos *y* al entregar.',
+        body: 'Envíos salientes firmados con una cabecera `X-Fieldward-Signature` HMAC-SHA256, una ventana antirepetición, reintento exponencial, un registro de entregas y reenvío manual. Los destinos se comprueban contra SSRF al registrarlos *y* al entregar.',
       },
       {
         title: 'Auditoría y exportación RGPD',
@@ -514,7 +514,7 @@ export const es: LocaleDoc = {
       { v: 'NODE_ENV', d: 'development', n: '**Póngala en production** para activar la CSP: el servidor de desarrollo de Vite necesita scripts en línea.' },
       { v: 'PUBLIC_ORIGIN', d: '—', n: '**Obligatoria para OIDC.** El `redirect_uri` de OAuth debe coincidir exactamente con un valor registrado.' },
       { v: 'PORT', d: '8787', n: 'La API y, en modo de proceso único, la SPA compilada.' },
-      { v: 'DATABASE_PATH', d: 'server/data/safeguard.db', n: 'Solo SQLite. Modo WAL.' },
+      { v: 'DATABASE_PATH', d: 'server/data/fieldward.db', n: 'Solo SQLite. Modo WAL.' },
       { v: 'DB_DRIVER', d: 'sqlite', n: '`sqlite` o `postgres`.' },
       { v: 'POSTGRES_URL', d: '—', n: 'Obligatoria cuando `DB_DRIVER=postgres`.' },
       { v: 'POSTGRES_POOL_MAX', d: '10', n: 'Tamaño del agrupamiento por proceso de API.' },
@@ -557,7 +557,7 @@ export const es: LocaleDoc = {
   },
 
   footer: {
-    left: '**OpenSafety** — con licencia MIT. Aloje su propia instancia, biférquela.',
+    left: '**Fieldward** — con licencia MIT. Aloje su propia instancia, biférquela.',
     right: 'Generado a partir del árbol de trabajo el 1 de octubre de 2026.',
   },
 }

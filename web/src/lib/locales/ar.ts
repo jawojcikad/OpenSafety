@@ -495,7 +495,7 @@ export const ar: Dictionary = {
   /* --- inspection report ----------------------------------------------- */
   'report.loading': 'جارٍ تحميل التقرير…',
   'report.notFound': 'لم يُعثر على عملية التفتيش',
-  'report.printHeader': 'OpenSafety — تقرير التفتيش',
+  'report.printHeader': 'Fieldward — تقرير التفتيش',
   'report.backLink': '← كل عمليات التفتيش',
   'report.exportCsv': 'تصدير CSV',
   'report.reInspect': 'إعادة التفتيش',
@@ -1339,7 +1339,7 @@ export const ar: Dictionary = {
   'platform.feature.approvals': 'الاعتمادات',
   'platform.feature.approvalsDesc': 'العمل الحِرج يحتاج إلى معتمِد ثانٍ.',
   'platform.feature.whiteLabel': 'علامة خاصة',
-  'platform.feature.whiteLabelDesc': 'تحل هوية المؤسسة محل اسم OpenSafety.',
+  'platform.feature.whiteLabelDesc': 'تحل هوية المؤسسة محل اسم Fieldward.',
   'platform.feature.dataResidency': 'إقامة البيانات',
   'platform.feature.dataResidencyDesc': 'تثبّت هذه المؤسسة على منطقة واحدة.',
   'platform.feature.apiAccess': 'الوصول إلى واجهة البرمجة',
@@ -1454,7 +1454,7 @@ export const ar: Dictionary = {
   'security.mfa.loadError': 'تعذّر تحميل تطبيقات المصادقة — {message}',
   'security.mfa.secretTitle': 'هذا السر يُعرض مرة واحدة',
   'security.mfa.secretBody':
-    'امسح الرمز أو اكتب السر في تطبيق المصادقة الآن. يحتفظ OpenSafety بنسخة مشفّرة فقط ولن يعرضه مرة أخرى أبدًا.',
+    'امسح الرمز أو اكتب السر في تطبيق المصادقة الآن. يحتفظ Fieldward بنسخة مشفّرة فقط ولن يعرضه مرة أخرى أبدًا.',
   'security.mfa.secretLabel': 'سر الإعداد',
   'security.mfa.scanHint': 'امسح هذا بتطبيق المصادقة أو اكتب السر يدويًا.',
   'security.mfa.code': 'رمز من ستة أرقام',
@@ -1496,7 +1496,7 @@ export const ar: Dictionary = {
   'security.tokens.mintedTitle': 'رمزك الجديد',
   'security.tokens.mintedOnce': 'يُعرض مرة واحدة',
   'security.tokens.mintedBody':
-    'لا يحتفظ OpenSafety إلا ببصمة منه، فلا أحد — ولا الدعم — يستطيع عرضه مرة أخرى. انسخه الآن.',
+    'لا يحتفظ Fieldward إلا ببصمة منه، فلا أحد — ولا الدعم — يستطيع عرضه مرة أخرى. انسخه الآن.',
   'security.tokens.tokenLabel': 'الرمز',
   'security.tokens.stored': 'حُفظ',
   'security.tokens.empty': 'لا توجد رموز واجهة برمجة',
@@ -1537,7 +1537,7 @@ export const ar: Dictionary = {
   'security.webhooks.subtitle': 'أرسل الأحداث إلى نظام آخر عند حدوث شيء هنا',
   'security.webhooks.create': 'إضافة نقطة نهاية',
   'security.webhooks.createTitle': 'إضافة خطاف ويب',
-  'security.webhooks.createDescription': 'كل عملية تسليم موقّعة، فيستطيع المستلم إثبات أنها جاءت من OpenSafety.',
+  'security.webhooks.createDescription': 'كل عملية تسليم موقّعة، فيستطيع المستلم إثبات أنها جاءت من Fieldward.',
   'security.webhooks.url': 'عنوان نقطة النهاية',
   'security.webhooks.events': 'الأحداث',
   'security.webhooks.eventsRequired': 'اشترك في حدث واحد على الأقل',
@@ -1580,7 +1580,7 @@ export const ar: Dictionary = {
   'security.webhooks.secretTitle': 'سر التوقيع',
   'security.webhooks.secretOnce': 'يُعرض مرة واحدة',
   'security.webhooks.secretBody':
-    'هذه هي النسخة الوحيدة. بدونها لا يستطيع المستلم التحقق من أي تسليم، ولن يعرضه OpenSafety مرة أخرى.',
+    'هذه هي النسخة الوحيدة. بدونها لا يستطيع المستلم التحقق من أي تسليم، ولن يعرضه Fieldward مرة أخرى.',
   'security.webhooks.secretLabel': 'سر التوقيع',
   'security.webhooks.secretStored': 'حُفظ',
   'security.schedules.title': 'الجداول',

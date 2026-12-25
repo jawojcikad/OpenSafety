@@ -34,7 +34,7 @@ export default defineConfig({
               !url.pathname.startsWith('/api/platform'),
             handler: 'NetworkFirst',
             options: {
-              cacheName: 'opensafety-api',
+              cacheName: 'fieldward-api',
               networkTimeoutSeconds: 3,
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 7 },
@@ -43,8 +43,8 @@ export default defineConfig({
         ],
       },
       manifest: {
-        name: 'OpenSafety — Safety Operations',
-        short_name: 'OpenSafety',
+        name: 'Fieldward — Safety Operations',
+        short_name: 'Fieldward',
         description: 'Field-first safety inspections, corrective actions and compliance reporting.',
         theme_color: '#0b1220',
         background_color: '#0b1220',

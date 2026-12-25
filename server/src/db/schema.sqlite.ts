@@ -579,7 +579,7 @@ export const organizations = sqliteTable(
   {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
-    /** Hostname label — used for acme.opensafety.dev resolution. */
+    /** Hostname label — used for acme.fieldward.dev resolution. */
     slug: text('slug').notNull(),
     plan: text('plan', { enum: PLANS }).notNull().default('starter'),
     status: text('status', { enum: ORG_STATUSES }).notNull().default('active'),
@@ -725,7 +725,7 @@ export const apiTokens = sqliteTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    /** Shown in the UI: os_pat_xxxxxxxx… */
+    /** Shown in the UI: fw_pat_xxxxxxxx… */
     prefix: text('prefix').notNull(),
     /** SHA-256 of the secret; the plaintext is returned exactly once. */
     hash: text('hash').notNull(),

@@ -829,7 +829,7 @@ export default function SitesPage() {
                   key={label.url}
                   className="print-block flex flex-col items-center gap-1.5 rounded-xl border border-edge bg-white p-4 text-center text-canvas"
                 >
-                  <p className="text-[10px] font-bold tracking-[0.2em] uppercase">OpenSafety</p>
+                  <p className="text-[10px] font-bold tracking-[0.2em] uppercase">Fieldward</p>
                   <QrCode value={label.url} size={104} />
                   <p className="line-clamp-2 text-xs font-semibold">{label.site.name}</p>
                   <p className="font-mono text-[10px] text-canvas/60">{label.site.code}</p>

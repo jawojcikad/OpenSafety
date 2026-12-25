@@ -45,10 +45,10 @@ interface Verdict {
  */
 async function hitShared(key: string, windowMs: number): Promise<Verdict> {
   const redis = getPublisher(env.redisUrl)!
-  const count = await redis.command('INCR', `opensafety:rl:${key}`)
+  const count = await redis.command('INCR', `fieldward:rl:${key}`)
   const hits = typeof count === 'number' ? count : 1
-  if (hits === 1) await redis.command('PEXPIRE', `opensafety:rl:${key}`, String(windowMs))
-  const ttl = await redis.command('PTTL', `opensafety:rl:${key}`)
+  if (hits === 1) await redis.command('PEXPIRE', `fieldward:rl:${key}`, String(windowMs))
+  const ttl = await redis.command('PTTL', `fieldward:rl:${key}`)
   const remaining = typeof ttl === 'number' && ttl > 0 ? ttl : windowMs
   return { count: hits, resetAt: Date.now() + remaining }
 }

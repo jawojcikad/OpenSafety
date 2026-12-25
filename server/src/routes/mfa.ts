@@ -145,7 +145,7 @@ routes.post('/setup', requireAuth, async (c) => {
       otpauthUri: otpauthUri({
         secret,
         account: user.email,
-        issuer: env.isProd ? c.get('org').name : 'OpenSafety',
+        issuer: env.isProd ? c.get('org').name : 'Fieldward',
       }),
     },
     201,

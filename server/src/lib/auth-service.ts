@@ -9,8 +9,8 @@ import { signJwt, verifyJwt } from './jwt'
 import type { AppEnv } from '../types'
 import type { UserRow } from './serialize'
 
-export const ACCESS_COOKIE = 'os_at'
-export const REFRESH_COOKIE = 'os_rt'
+export const ACCESS_COOKIE = 'fw_at'
+export const REFRESH_COOKIE = 'fw_rt'
 
 const accessCookieOptions = () =>
   ({

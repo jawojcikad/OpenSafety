@@ -178,7 +178,7 @@ export function translate(key: string, params?: TranslateParams): string {
  * Persistence
  * ------------------------------------------------------------------ */
 
-const STORAGE_KEY = 'opensafety.locale'
+const STORAGE_KEY = 'fieldward.locale'
 
 function readStoredLocale(): Locale | null {
   try {

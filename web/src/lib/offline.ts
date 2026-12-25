@@ -47,7 +47,7 @@ class SafetyDatabase extends Dexie {
   inspections!: EntityTable<CachedInspection, 'id'>
 
   constructor() {
-    super('opensafety')
+    super('fieldward')
     this.version(1).stores({
       outbox: 'id, kind, createdAt, entityId',
       inspections: 'id, cachedAt',
@@ -175,7 +175,7 @@ export async function flushOutbox(): Promise<{ sent: number; failed: number }> {
 export async function clearOfflineData(): Promise<void> {
   await Promise.all([db.inspections.clear(), db.outbox.clear()]).catch(() => undefined)
   if ('caches' in window) {
-    await window.caches.delete('opensafety-api').catch(() => undefined)
+    await window.caches.delete('fieldward-api').catch(() => undefined)
   }
   setState({ pending: 0, lastError: null })
 }

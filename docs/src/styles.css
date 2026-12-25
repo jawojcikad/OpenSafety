@@ -1,5 +1,5 @@
 /*
- * OpenSafety operations guide — stylesheet.
+ * Fieldward operations guide — stylesheet.
  *
  * RTL SUPPORT
  * -----------
@@ -447,7 +447,7 @@ tr.grp td {
  * which reads as a stray space before it.
  *
  * IBM Plex Sans Arabic is a deliberate technical UI face with matching Latin
- * coverage, so mixed runs like "‏OpenSafety نظام … SQLite‏" share a baseline
+ * coverage, so mixed runs like "‏Fieldward نظام … SQLite‏" share a baseline
  * instead of jumping between two unrelated fonts. It stands in for both the
  * sans and the serif slot: there is no good Arabic companion to DM Serif
  * Display, and forcing a Latin serif onto Arabic glyphs looks worse than

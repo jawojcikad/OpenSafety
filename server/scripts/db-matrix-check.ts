@@ -24,7 +24,7 @@ interface EngineTarget {
  * POSTGRES_URL to point the matrix at a real database.
  */
 const POSTGRES_URL =
-  process.env.POSTGRES_URL ?? 'postgres://opensafety:opensafety@localhost:55432/opensafety'
+  process.env.POSTGRES_URL ?? 'postgres://fieldward:fieldward@localhost:55432/fieldward'
 
 /** Table order is irrelevant with CASCADE; it clears everything but the journal. */
 async function wipePostgres(): Promise<void> {
@@ -182,7 +182,7 @@ for (const target of TARGETS) {
     results.push({
       label: target.label,
       status: skippable ? 'skipped' : 'failed',
-      detail: skippable ? 'no server reachable — start os-pg' : message.slice(0, 300),
+      detail: skippable ? 'no server reachable — start fw-pg' : message.slice(0, 300),
     })
     console.log(`  \x1b[${skippable ? 33 : 31}m${skippable ? '−' : '✗'}\x1b[0m ${message.slice(0, 300)}`)
   }

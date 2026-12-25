@@ -88,7 +88,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex items-center gap-2.5 px-5 py-5">
           <Logo />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold tracking-tight text-ink">OpenSafety</p>
+            <p className="truncate text-sm font-semibold tracking-tight text-ink">Fieldward</p>
             <p className="truncate text-[10px] tracking-wider text-faint uppercase">{t('shell.tagline')}</p>
           </div>
         </div>
@@ -158,7 +158,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </svg>
         </button>
         <Logo />
-        <span className="flex-1 truncate text-sm font-semibold text-ink">OpenSafety</span>
+        <span className="flex-1 truncate text-sm font-semibold text-ink">Fieldward</span>
         <OrgSwitcher compact />
         <SyncPill sync={sync} compact onSync={() => void flushOutbox()} />
         <button type="button" onClick={() => setMenuOpen((open) => !open)} aria-label={t('shell.userMenu')}>

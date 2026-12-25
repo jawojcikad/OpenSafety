@@ -31,8 +31,8 @@ type Subscriber = (event: AppEvent) => void
 const subscribers = new Set<Subscriber>()
 const RING_SIZE = 100
 const ring: AppEvent[] = []
-const sequenceKey = 'opensafety:events:seq'
-const channel = 'opensafety:events'
+const sequenceKey = 'fieldward:events:seq'
+const channel = 'fieldward:events'
 
 /** Identifies this process, so a node ignores the echo of its own publish. */
 const nodeId = newId('node')

@@ -1,4 +1,4 @@
-# OpenSafety
+# Fieldward
 
 **Inspections, corrective actions and compliance reporting — the open-source
 equivalent of SafetyCulture Premium, in one process, on one file, in one command.**
@@ -8,7 +8,7 @@ equivalent of SafetyCulture Premium, in one process, on one file, in one command
 [![Languages](https://img.shields.io/badge/languages-English%20·%20Polski%20·%20Deutsch%20·%20Español%20·%20العربية-111827?style=flat-square)](#internationalisation)
 [![Licence](https://img.shields.io/badge/licence-MIT-111827?style=flat-square)](#licence)
 
-![OpenSafety dashboard — live KPIs, compliance trend and open-action breakdown](docs/images/dashboard.png)
+![Fieldward dashboard — live KPIs, compliance trend and open-action breakdown](docs/images/dashboard.png)
 
 Field-first is a constraint, not a slogan. The target reader is standing in a
 basement holding a phone with gloves on, so every answer is written to an
@@ -37,7 +37,7 @@ customer instances. See [Enterprise layer](#enterprise-layer).
 </table>
 
 <p align="center">
-<img src="docs/images/mobile-dashboard.png" alt="OpenSafety on a 390px-wide phone" width="300">
+<img src="docs/images/mobile-dashboard.png" alt="Fieldward on a 390px-wide phone" width="300">
 <br><sub>Mobile-first: the layout is designed at <b>375 px</b>, not scaled down to it.</sub>
 </p>
 
@@ -58,7 +58,7 @@ bun install && bun run setup && bun run dev
 its schema, and `db:seed` fills it with ~110 inspections and ~220 corrective
 actions so every chart and queue is already populated. `bun run dev` then
 starts the API and the Vite dev server. Open <http://localhost:5173> and sign in
-as `anna@opensafety.dev` / `safety2026`.
+as `anna@fieldward.dev` / `safety2026`.
 
 Full setup, production mode and configuration: [Getting started](#getting-started).
 
@@ -194,9 +194,9 @@ Set `REDIS_URL` and run as many API processes as you like.
 | **MFA (TOTP)** | RFC 6238 implementation verified against the published test vectors. Enrolment proves a code before the factor is enabled, and issues eight single-use recovery codes. |
 | **MFA enforcement** | An instance with `features.mfaRequired` issues a *limited* session: the access token carries `mfa: false`, `requireAuth` refuses everything outside the MFA flow with `403 mfa_required`, and `/api/mfa/challenge` (TOTP or recovery code) promotes the session. SSO proves the first factor only and gets the same limited session. |
 | **SSO (OIDC)** | Full relying party: discovery, PKCE S256, `state` + `nonce`, RS256/ES256 ID-token verification against JWKS, userinfo fallback, optional JIT provisioning and domain-based auto-assignment. Configuring a connection performs live discovery, so a typo in the issuer is caught immediately. |
-| **API tokens** | `os_pat_…` bearer tokens with scopes, expiry, rotation and revocation. The secret is returned exactly once; the list shows only a prefix. `Authorization: Bearer` authenticates any route, and a token is never granted more than its scopes. |
+| **API tokens** | `fw_pat_…` bearer tokens with scopes, expiry, rotation and revocation. The secret is returned exactly once; the list shows only a prefix. `Authorization: Bearer` authenticates any route, and a token is never granted more than its scopes. |
 | **SCIM 2.0** | `/scim/v2/Users` and `/Groups` for directory sync. Service-account tokens only, never a browser cookie, and gated on the `scim` entitlement. |
-| **Webhooks** | Signed deliveries (`X-OpenSafety-Signature`, HMAC-SHA256 over `timestamp.body`) with a replay window, exponential backoff and a delivery log with manual replay. |
+| **Webhooks** | Signed deliveries (`X-Fieldward-Signature`, HMAC-SHA256 over `timestamp.body`) with a replay window, exponential backoff and a delivery log with manual replay. |
 | **Recurring inspections** | RRULE schedules (`FREQ=…`, `BYDAY`, `INTERVAL`, `MONTHLY`), materialised into inspections by the worker. |
 | **Tamper-evident audit** | Every entry chains `hash = sha256(prevHash ‖ canonical entry)`. `GET /api/organizations/current/audit/verify` walks the chain and reports the exact `seq` of the first break; repair is an explicit re-anchor that writes its own audit entry. The hash covers *who* did the action, not only what it says — see [Audit chain](#audit-chain). |
 
@@ -278,9 +278,9 @@ Open <http://localhost:5173> and sign in:
 
 | Email | Password | Role |
 | --- | --- | --- |
-| `anna@opensafety.dev` | `safety2026` | Administrator |
-| `marek@opensafety.dev` | `safety2026` | Manager |
-| `piotr@opensafety.dev` | `safety2026` | Inspector |
+| `anna@fieldward.dev` | `safety2026` | Administrator |
+| `marek@fieldward.dev` | `safety2026` | Manager |
+| `piotr@fieldward.dev` | `safety2026` | Inspector |
 
 The seed creates 3 sites, 5 templates (55 questions), 5 users, ~110 inspections with 10 weeks of history and ~220 corrective actions, so the charts and queues are populated on first run.
 
@@ -296,13 +296,13 @@ bun run start        # Bun serves the API *and* the built SPA on :8787
 ### Production mode — Docker
 
 ```bash
-docker build -t opensafety .
+docker build -t fieldward .
 docker run -p 8787:8787 \
   -e JWT_SECRET="$(openssl rand -hex 32)" \
   -e ENCRYPTION_KEY="$(openssl rand -hex 32)" \
   -e PUBLIC_ORIGIN="https://safety.example.com" \
-  -v opensafety_data:/data \
-  opensafety
+  -v fieldward_data:/data \
+  fieldward
 ```
 
 For multi-node deployments with PostgreSQL, Redis and a dedicated background worker, see [`docker-compose.yml`](docker-compose.yml).
@@ -345,7 +345,7 @@ Server environment variables (all optional, sensible defaults in `server/src/env
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `PORT` | `8787` | |
-| `DATABASE_PATH` | `server/data/safeguard.db` | |
+| `DATABASE_PATH` | `server/data/fieldward.db` | |
 | `UPLOAD_DIR` | `server/data/uploads` | |
 | `JWT_SECRET` | dev placeholder | **Required in production** (min 32 chars — startup fails fast if missing) |
 | `ACCESS_TTL` / `REFRESH_TTL` | `1800` / `2592000` | Seconds |
@@ -359,7 +359,7 @@ Server environment variables (all optional, sensible defaults in `server/src/env
 | `REDIS_URL` | — | Set to share live events and rate limits across API nodes |
 | `ALLOW_PRIVATE_WEBHOOKS` | `0` | `1` lets a webhook target a private address while developing |
 | `PUBLIC_ORIGIN` | — | Required in production for OIDC: the OAuth `redirect_uri` must match a registered value |
-| `BASE_DOMAIN` | `opensafety.app` | Optional base domain for `<slug>.<BASE_DOMAIN>` tenant resolution |
+| `BASE_DOMAIN` | `fieldward.app` | Optional base domain for `<slug>.<BASE_DOMAIN>` tenant resolution |
 | `SMTP_URL` / `SMTP_TOKEN` | — | Outbound mail; empty means log-only preview |
 | `ENCRYPTION_KEY` | dev placeholder | Encrypts stored secrets — **required in production** (min 32 chars) |
 
@@ -368,7 +368,7 @@ Server environment variables (all optional, sensible defaults in `server/src/env
 ## Architecture
 
 ```
-OpenSafety/
+fieldward/
 ├─ server/
 │  ├─ src/
 │  │  ├─ index.ts              app factory, static SPA hosting, graceful shutdown

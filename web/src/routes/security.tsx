@@ -44,7 +44,7 @@ import {
  * software in, and the recurring work the instance runs on its own.
  *
  * Two rules run through all of them. Secrets exist exactly once — a TOTP seed,
- * a set of recovery codes, an `os_pat_…`, a webhook signing secret — so each is
+ * a set of recovery codes, an `fw_pat_…`, a webhook signing secret — so each is
  * shown in a panel that says so and can be copied before it is dismissed, and
  * never re-read from the API. And anything destructive says what it does before
  * it asks.
@@ -1106,7 +1106,7 @@ function WebhooksTab() {
         <div className="space-y-3 border-b border-edge p-4">
           <p className="text-xs leading-relaxed text-muted">
             {t('security.webhooks.signing', {
-              header: catalogue.data?.signatureHeader ?? 'X-OpenSafety-Signature',
+              header: catalogue.data?.signatureHeader ?? 'X-Fieldward-Signature',
               algorithm: catalogue.data?.signingAlgorithm ?? 'sha256',
             })}
           </p>
@@ -1172,7 +1172,7 @@ function WebhooksTab() {
             <Input
               value={url}
               onChange={(event) => setUrl(event.target.value)}
-              placeholder="https://hooks.example.com/opensafety"
+              placeholder="https://hooks.example.com/fieldward"
               inputMode="url"
               spellCheck={false}
             />

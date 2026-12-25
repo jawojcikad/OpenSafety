@@ -480,7 +480,7 @@ routes.get('/callback', async (c) => {
 
   const meta = requestMeta(c)
   await db.update(users).set({ lastLoginAt: new Date(), lastLoginIp: meta.ip }).where(eq(users.id, user.id))
-  // Exactly the cookie pair issued by /api/auth/login (os_at / os_rt). SSO proves
+  // Exactly the cookie pair issued by /api/auth/login (fw_at / fw_rt). SSO proves
   // the first factor, never the second: an instance with mfaRequired still gets
   // a limited session that must be stepped up through /api/mfa.
   await issueSession(c, user, { ...meta, orgId: org.id, mfaVerified: false })

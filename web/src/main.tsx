@@ -50,7 +50,7 @@ function Protected({
   if (status === 'loading') {
     return (
       <div className="flex min-h-dvh items-center justify-center">
-        <LoadingBlock label="Starting OpenSafety…" />
+        <LoadingBlock label="Starting Fieldward…" />
       </div>
     )
   }

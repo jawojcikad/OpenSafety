@@ -390,7 +390,7 @@ export const en = {
   /* --- inspection report ----------------------------------------------- */
   'report.loading': 'Loading report…',
   'report.notFound': 'Inspection not found',
-  'report.printHeader': 'OpenSafety — inspection report',
+  'report.printHeader': 'Fieldward — inspection report',
   'report.backLink': '← All inspections',
   'report.exportCsv': 'Export CSV',
   'report.reInspect': 'Re-inspect',
@@ -1119,7 +1119,7 @@ export const en = {
   'platform.feature.approvals': 'Approvals',
   'platform.feature.approvalsDesc': 'A second approver is required for critical work.',
   'platform.feature.whiteLabel': 'White label',
-  'platform.feature.whiteLabelDesc': 'Instance branding replaces the OpenSafety name.',
+  'platform.feature.whiteLabelDesc': 'Instance branding replaces the Fieldward name.',
   'platform.feature.dataResidency': 'Data residency',
   'platform.feature.dataResidencyDesc': 'Pins this instance to one region.',
   'platform.feature.apiAccess': 'API access',
@@ -1215,7 +1215,7 @@ export const en = {
   'security.mfa.loadError': 'Could not load your authenticators — {message}',
   'security.mfa.secretTitle': 'This secret is shown once',
   'security.mfa.secretBody':
-    'Scan the code or type the secret into your authenticator now. OpenSafety keeps only an encrypted copy and can never show it again.',
+    'Scan the code or type the secret into your authenticator now. Fieldward keeps only an encrypted copy and can never show it again.',
   'security.mfa.secretLabel': 'Setup secret',
   'security.mfa.scanHint': 'Scan this with your authenticator app, or enter the secret by hand.',
   'security.mfa.code': 'Six-digit code',
@@ -1257,7 +1257,7 @@ export const en = {
   'security.tokens.mintedTitle': 'Your new token',
   'security.tokens.mintedOnce': 'Shown once',
   'security.tokens.mintedBody':
-    'OpenSafety stores only a hash of it, so nobody — including support — can show it again. Copy it now.',
+    'Fieldward stores only a hash of it, so nobody — including support — can show it again. Copy it now.',
   'security.tokens.tokenLabel': 'Token',
   'security.tokens.stored': 'Stored',
   'security.tokens.empty': 'No API tokens',
@@ -1298,7 +1298,7 @@ export const en = {
   'security.webhooks.subtitle': 'Push events to another system when something happens here',
   'security.webhooks.create': 'Add endpoint',
   'security.webhooks.createTitle': 'Add a webhook',
-  'security.webhooks.createDescription': 'Every delivery is signed, so the receiver can prove it came from OpenSafety.',
+  'security.webhooks.createDescription': 'Every delivery is signed, so the receiver can prove it came from Fieldward.',
   'security.webhooks.url': 'Endpoint URL',
   'security.webhooks.events': 'Events',
   'security.webhooks.eventsRequired': 'Subscribe to at least one event',
@@ -1334,7 +1334,7 @@ export const en = {
   'security.webhooks.secretTitle': 'Signing secret',
   'security.webhooks.secretOnce': 'Shown once',
   'security.webhooks.secretBody':
-    'This is the only copy. Without it the receiver cannot verify a delivery, and OpenSafety cannot show it again.',
+    'This is the only copy. Without it the receiver cannot verify a delivery, and Fieldward cannot show it again.',
   'security.webhooks.secretLabel': 'Signing secret',
   'security.webhooks.secretStored': 'Stored',
   'security.schedules.title': 'Schedules',

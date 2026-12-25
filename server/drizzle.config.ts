@@ -5,7 +5,7 @@ export default defineConfig({
   out: './drizzle',
   dialect: 'sqlite',
   dbCredentials: {
-    url: process.env.DATABASE_PATH ?? './data/safeguard.db',
+    url: process.env.DATABASE_PATH ?? './data/fieldward.db',
   },
   strict: true,
   verbose: true,

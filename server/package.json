@@ -1,5 +1,5 @@
 {
-  "name": "@opensafety/server",
+  "name": "@fieldward/server",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
     "start": "bun src/index.ts",
     "db:push": "bun run db:generate && bun run db:migrate",
     "db:seed": "bun run db:migrate && bun src/db/seed.ts",
-    "db:reset": "rm -rf data/safeguard.db data/safeguard.db-wal data/safeguard.db-shm && bun run db:generate && bun run db:migrate && bun src/db/seed.ts",
+    "db:reset": "rm -rf data/fieldward.db data/fieldward.db-wal data/fieldward.db-shm && bun run db:generate && bun run db:migrate && bun src/db/seed.ts",
     "typecheck": "tsc --noEmit",
     "smoke": "bun scripts/smoke.ts",
     "db:generate": "drizzle-kit generate --config drizzle.config.ts",

@@ -49,14 +49,14 @@ async function login(port: number): Promise<string> {
   const response = await fetch(`http://localhost:${port}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'anna@opensafety.dev', password: 'safety2026' }),
+    body: JSON.stringify({ email: 'anna@fieldward.dev', password: 'safety2026' }),
   })
   const setCookie = response.headers.getSetCookie?.() ?? []
   return setCookie.map((entry) => entry.split(';')[0]).join('; ')
 }
 
 if (!redisUrl) {
-  console.error('No REDIS_URL — start the container first: docker start os-redis')
+  console.error('No REDIS_URL — start the container first: docker start fw-redis')
   process.exit(1)
 }
 
@@ -64,7 +64,7 @@ console.log(`\nScale check → ${redisUrl}, nodes on :${NODE_A_PORT} and :${NODE
 
 /* Clear any budget left behind by a previous run. */
 const redis = getPublisher(redisUrl)!
-await redis.command('DEL', 'opensafety:rl:auth:login:local')
+await redis.command('DEL', 'fieldward:rl:auth:login:local')
 
 const nodes = [NODE_A_PORT, NODE_B_PORT].map((port) =>
   Bun.spawn(['bun', 'src/index.ts'], {
@@ -93,7 +93,7 @@ try {
   )
 
   const cookieB = await login(NODE_B_PORT)
-  check('node B accepts a sign-in', cookieB.includes('os_at'))
+  check('node B accepts a sign-in', cookieB.includes('fw_at'))
 
   const controller = new AbortController()
   const stream = await fetch(`http://localhost:${NODE_B_PORT}/api/events`, {
@@ -145,7 +145,7 @@ try {
     const response = await fetch(`http://localhost:${port}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'nobody@opensafety.dev', password: 'wrong-password' }),
+      body: JSON.stringify({ email: 'nobody@fieldward.dev', password: 'wrong-password' }),
     })
     if (response.status === 429) limited += 1
     else accepted += 1
@@ -161,7 +161,7 @@ try {
     { accepted, limited },
   )
 
-  await redis.command('DEL', 'opensafety:rl:auth:login:local')
+  await redis.command('DEL', 'fieldward:rl:auth:login:local')
 
   /* --- 3. degradation: Redis configured but unreachable ---------------- */
   // A dead Redis must degrade the fleet, never take it offline.
@@ -196,7 +196,7 @@ try {
       )
 
       const degradedCookie = await login(SOLO_PORT)
-      check('sign-in still works with Redis down', degradedCookie.includes('os_at'))
+      check('sign-in still works with Redis down', degradedCookie.includes('fw_at'))
 
       const created = await fetch(`http://localhost:${SOLO_PORT}/api/sites`, {
         method: 'POST',

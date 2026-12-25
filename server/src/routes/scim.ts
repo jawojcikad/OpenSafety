@@ -89,7 +89,7 @@ function listResponse(resources: unknown[], total: number, startIndex: number, c
 const scimAuth = createMiddleware<AppEnv>(async (c, next) => {
   const secret = bearerSecret(c.req.header('authorization'))
   if (!secret) {
-    return scimUnauthorized(c, 'A service account API token is required: Authorization: Bearer os_pat_…')
+    return scimUnauthorized(c, 'A service account API token is required: Authorization: Bearer fw_pat_…')
   }
 
   let principal
@@ -785,7 +785,7 @@ routes.get('/ServiceProviderConfig', (c) =>
       {
         type: 'oauthbearertoken',
         name: 'OAuth Bearer Token',
-        description: 'A service account API token (os_pat_…) issued by OpenSafety',
+        description: 'A service account API token (fw_pat_…) issued by Fieldward',
         specUri: 'https://www.rfc-editor.org/info/rfc6750',
         primary: true,
       },
@@ -825,7 +825,7 @@ routes.get('/Schemas', (c) => {
           schemas: [SCHEMA_SCHEMA],
           id: 'User',
           name: 'User',
-          description: 'OpenSafety user account',
+          description: 'Fieldward user account',
           attributes: [
             stringAttribute('userName', true),
             stringAttribute('externalId'),

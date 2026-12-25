@@ -39,7 +39,7 @@ type Resolution = {
  * Picks the instance for this request. Explicit wins over implicit:
  *
  *   1. `X-Org-Slug` header (or `?org=` on SSE) — set by the web client when switching instance
- *   2. hostname                — acme.opensafety.app in a cloud deployment
+ *   2. hostname                — acme.fieldward.app in a cloud deployment
  *   3. the session's instance  — sticky, so a refresh stays put
  *   4. the user's only/primary membership
  */

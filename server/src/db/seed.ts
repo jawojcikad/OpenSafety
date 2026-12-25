@@ -52,11 +52,11 @@ const daysAgo = (days: number, hour = 9): Date => {
  * ------------------------------------------------------------------ */
 
 const TEAM = [
-  { name: 'Anna Kowalski', email: 'anna@opensafety.dev', role: 'admin', jobTitle: 'HSE Manager' },
-  { name: 'Marek Nowak', email: 'marek@opensafety.dev', role: 'manager', jobTitle: 'Site Supervisor' },
-  { name: 'Piotr Zieliński', email: 'piotr@opensafety.dev', role: 'inspector', jobTitle: 'Safety Officer' },
-  { name: 'Katarzyna Leśniak', email: 'katarzyna@opensafety.dev', role: 'inspector', jobTitle: 'Field Inspector' },
-  { name: 'Tomasz Wójcik', email: 'tomasz@opensafety.dev', role: 'inspector', jobTitle: 'Maintenance Lead' },
+  { name: 'Anna Kowalski', email: 'anna@fieldward.dev', role: 'admin', jobTitle: 'HSE Manager' },
+  { name: 'Marek Nowak', email: 'marek@fieldward.dev', role: 'manager', jobTitle: 'Site Supervisor' },
+  { name: 'Piotr Zieliński', email: 'piotr@fieldward.dev', role: 'inspector', jobTitle: 'Safety Officer' },
+  { name: 'Katarzyna Leśniak', email: 'katarzyna@fieldward.dev', role: 'inspector', jobTitle: 'Field Inspector' },
+  { name: 'Tomasz Wójcik', email: 'tomasz@fieldward.dev', role: 'inspector', jobTitle: 'Maintenance Lead' },
 ] as const
 
 const SITES = [
@@ -275,7 +275,7 @@ const TEMPLATES: {
  * ------------------------------------------------------------------ */
 
 async function main(): Promise<void> {
-  console.log('Seeding OpenSafety demo data…', describeEnv())
+  console.log('Seeding Fieldward demo data…', describeEnv())
 
   // The demo lives in its own instance; every generated row is scoped to it.
   const org = await ensureDefaultOrg()
