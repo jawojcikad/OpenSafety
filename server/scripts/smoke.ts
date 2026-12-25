@@ -116,6 +116,14 @@ async function main(): Promise<void> {
   const health = await api('/api/health', { jar: null })
   check('GET /api/health is ok', health.status === 200 && health.body.ok === true, health.body)
 
+  const llmsRes = await fetch(`${BASE}/llms.txt`)
+  const llmsText = await llmsRes.text()
+  check(
+    'GET /llms.txt serves machine-readable agent discovery summary',
+    llmsRes.status === 200 && llmsText.includes('# Fieldward') && llmsText.includes('/api/openapi.json'),
+    llmsText.slice(0, 120),
+  )
+
   const ready = await api<{ ready: boolean; checks: Record<string, { ok: boolean }> }>('/api/ready', { jar: null })
   check('GET /api/ready is ready', ready.status === 200 && ready.body.ready === true, ready.body)
 

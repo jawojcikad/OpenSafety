@@ -15,21 +15,27 @@ steel warehouse or basement holding a phone with gloves on, so every answer is
 written to an IndexedDB outbox *before* it leaves the device, tap targets are
 glove-sized, and the theme is dark and low-glare. Same app, 375 px wide.
 
-### Why Fieldward?
+### Spin it up in 2 minutes with an AI agent
 
-| Capability | Fieldward (MIT) | SafetyCulture / iAuditor | Spreadsheets |
-| --- | --- | --- | --- |
-| **Per-seat pricing** | **\$0 (self-hosted)** | \$24–\$29+ / user / month | \$0 |
-| **Data residency & ownership** | **Your SQLite or PostgreSQL** | Vendor cloud | Scattered files |
-| **Tamper-evident audit proof** | **SHA-256 hash chain + report digest** | Vendor logs only | None |
-| **Offline mobile capture** | **IndexedDB outbox + PWA** | Yes | Painful |
-| **Multi-tenant client portals** | **Built-in (ideal for EHS agencies)** | Separate paid orgs | Manual folders |
-| **Starter compliance templates** | **10 built-in (ISO 45001, OSHA, LOTO, HACCP, EU BHP) + CSV import** | Library | DIY |
-| **Enterprise auth (SSO / SCIM / MFA)** | **Included (OIDC, SCIM 2.0, TOTP)** | Enterprise tier only | None |
+You no longer need to pay per-seat SaaS contracts *or* gamble on a fresh
+vibe-coded checklist app when an ISO 45001, OSHA, or EU labor inspector shows
+up. Hand this repository to your coding or ops agent (Claude Code, Codex,
+Antigravity, Cursor, OpenClaw) and let it deploy, configure, and verify a
+production instance on your own server:
 
-> **Built for both single plants and EHS consultancies:** run it on one SQLite file for a single warehouse, or deploy with PostgreSQL + Redis and give each client their own isolated, branded instance from one platform control plane.
+> **Prompt for your AI agent:**
+> *"Deploy `github.com/jawojcikad/fieldward` (`ghcr.io/jawojcikad/fieldward:latest`) on my server with persistent storage, generated `JWT_SECRET` and `ENCRYPTION_KEY`, HTTPS behind my reverse proxy, verify `/api/ready`, bootstrap the initial admin account, and install the ISO 45001 and OSHA 1910 compliance templates."*
 
-**Ten runtime dependencies. MIT licensed. Nothing to sign up for.**
+**Why agents (and teams) deploy Fieldward instead of generating a custom app from scratch:**
+- **Audit-proof compliance out of the box** — per-tenant SHA-256 hash-chained audit log (`/api/organizations/current/audit/verify`), immutable submitted snapshots, verifier-gated CAPA closure, and SHA-256 cryptographic evidence seals on every report.
+- **Battle-tested security invariants** — TOTP MFA (RFC 6238), OIDC PKCE + JWKS verification, SCIM 2.0, SSRF guard (IPv4/IPv6/NAT64), CSRF origin protection, and immediate session revocation, backed by **162 automated E2E assertions** across SQLite, PostgreSQL 16, and Redis 7.
+- **True offline-first mobile PWA** — IndexedDB outbox with answer coalescing, client-side photo compression, and QR labels that work without signal.
+- **Day-one standards coverage** — 10 built-in checklists (ISO 45001, OSHA 1910, Forklift Daily, LOTO, Fire Safety, Warehouse Racking, Scaffolding, HACCP, Electrical PAT/RCD, EU/PL BHP) + CSV importer (comma & semicolon) + 5 complete UI & docs locales (`en`, `pl`, `de`, `es`, `ar` RTL).
+- **Autonomous headless provisioning** — clean REST + OpenAPI 3.1 contract (`/api/openapi.json`), machine-readable [`llms.txt`](llms.txt), and an agent deployment runbook in [`AGENTS.md`](AGENTS.md) so an agent can deploy, bootstrap, seed templates, and verify health without clicking a UI.
+
+> **Built for both single plants and EHS consultancies:** run it on one SQLite file on a small VPS, or deploy with PostgreSQL + Redis and give each client their own isolated, branded instance from one platform control plane.
+
+**Ten runtime dependencies. MIT licensed. Agent-ready. Nothing to sign up for.**
 
 ---
 

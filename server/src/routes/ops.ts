@@ -200,6 +200,13 @@ export const openApiDocument = {
   },
   security: [{ sessionCookie: [] }, { bearerToken: [] }],
   paths: {
+    '/auth/bootstrap': {
+      post: {
+        tags: ['auth'],
+        summary: 'Create the initial platform administrator on a fresh deployment (only when 0 users exist)',
+        responses: { 201: { description: 'Administrator created and session issued' }, 409: { description: 'Already bootstrapped' } },
+      },
+    },
     '/auth/login': {
       post: {
         tags: ['auth'],
@@ -241,6 +248,28 @@ export const openApiDocument = {
       post: { tags: ['platform'], summary: 'Provision a new instance', responses: { 201: { description: 'Provisioned' } } },
     },
     '/platform/stats': { get: { tags: ['platform'], summary: 'Fleet counters', responses: { 200: { description: 'OK' } } } },
+    '/templates/library': {
+      get: {
+        tags: ['inspections'],
+        summary: 'List curated compliance checklist templates (ISO 45001, OSHA 1910, LOTO, HACCP, EU BHP)',
+        responses: { 200: { description: 'OK' } },
+      },
+    },
+    '/templates/library/{slug}/install': {
+      post: {
+        tags: ['inspections'],
+        summary: 'Install a compliance library template into the current instance',
+        parameters: [{ name: 'slug', in: 'path', required: true, schema: { type: 'string' } }],
+        responses: { 201: { description: 'Installed' }, 404: { description: 'Unknown library slug' } },
+      },
+    },
+    '/templates/import/csv': {
+      post: {
+        tags: ['inspections'],
+        summary: 'Import a checklist template from CSV (comma, semicolon, or tab delimited)',
+        responses: { 201: { description: 'Imported' }, 400: { description: 'Invalid CSV' } },
+      },
+    },
     '/inspections': {
       get: {
         tags: ['inspections'],

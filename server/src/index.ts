@@ -150,6 +150,15 @@ export function createApp(): Hono<AppEnv> {
     c.json({ service: 'fieldward', version: '1.1.0', features: { offline: true, sse: true, qr: true } }),
   )
 
+  // Machine-readable agent discovery file (https://llmstxt.org).
+  app.get('/llms.txt', async (c) => {
+    const file = Bun.file(new URL('../../llms.txt', import.meta.url).pathname)
+    if (!(await file.exists())) return c.text('# Fieldward\nOpenAPI: /api/openapi.json\n', 200)
+    c.header('Content-Type', 'text/plain; charset=utf-8')
+    c.header('Cache-Control', 'public, max-age=3600')
+    return c.body(file)
+  })
+
   app.route('/api/auth', authRoutes)
   app.route('/api/organizations', organizationsRoutes)
   app.route('/api/platform', platformRoutes)

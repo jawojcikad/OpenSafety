@@ -10,6 +10,7 @@ RUN bun install --frozen-lockfile
 
 COPY server ./server
 COPY web ./web
+COPY llms.txt ./llms.txt
 RUN bun run build
 
 FROM oven/bun:1-alpine AS runner
@@ -21,7 +22,7 @@ ENV NODE_ENV=production \
     DATABASE_PATH=/data/fieldward.db \
     UPLOAD_DIR=/data/uploads
 
-COPY --from=builder /app/package.json /app/bun.lock ./
+COPY --from=builder /app/package.json /app/bun.lock /app/llms.txt ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/server ./server
 COPY --from=builder /app/web/dist ./web/dist
