@@ -1133,6 +1133,8 @@ function TemplateList() {
   const [qrFor, setQrFor] = useState<TemplateSummary | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<TemplateSummary | null>(null)
   const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [libraryOpen, setLibraryOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
 
   const params = { includeArchived }
   const list = useQuery({
@@ -1203,9 +1205,17 @@ function TemplateList() {
         }
         action={
           canManageTemplates ? (
-            <Button size="sm" variant="primary" onClick={() => navigate('/templates/new')}>
-              New template
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setLibraryOpen(true)}>
+                {t('templates.library.open')}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setImportOpen(true)}>
+                {t('templates.import.open')}
+              </Button>
+              <Button size="sm" variant="primary" onClick={() => navigate('/templates/new')}>
+                New template
+              </Button>
+            </div>
           ) : null
         }
       />
@@ -1348,6 +1358,23 @@ function TemplateList() {
       )}
 
       {qrFor ? <QrDialog template={qrFor} onClose={() => setQrFor(null)} /> : null}
+      {libraryOpen ? (
+        <TemplateLibraryModal
+          onClose={() => setLibraryOpen(false)}
+          onInstalled={async () => {
+            await refresh()
+          }}
+        />
+      ) : null}
+      {importOpen ? (
+        <CsvImportModal
+          onClose={() => setImportOpen(false)}
+          onImported={async () => {
+            await refresh()
+            setImportOpen(false)
+          }}
+        />
+      ) : null}
 
       <Modal
         open={confirmDelete !== null}
@@ -1389,6 +1416,249 @@ function TemplateList() {
         )}
       </Modal>
     </Card>
+  )
+}
+
+/* ------------------------------------------------------------------ *
+ * Compliance template library & CSV importer modals
+ * ------------------------------------------------------------------ */
+
+interface LibraryEntry {
+  slug: string
+  name: string
+  standard: string
+  category: string
+  description: string
+  sectionCount: number
+  itemCount: number
+  criticalCount: number
+  sections: { title: string; itemCount: number }[]
+}
+
+function TemplateLibraryModal({
+  onClose,
+  onInstalled,
+}: {
+  onClose: () => void
+  onInstalled: () => Promise<void>
+}) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const [query, setQuery] = useState('')
+
+  const catalog = useQuery({
+    queryKey: ['templates', 'library'],
+    queryFn: () => api.get<{ templates: LibraryEntry[] }>('/api/templates/library'),
+  })
+
+  const install = useMutation({
+    mutationFn: (slug: string) => api.post<{ id: string; name: string }>(`/api/templates/library/${slug}/install`),
+    onSuccess: async (result) => {
+      await onInstalled()
+      toast.push(t('templates.library.installed', { name: result.name }), 'success')
+    },
+    onError: (error: unknown) => {
+      toast.push(error instanceof ApiError ? error.message : t('templates.library.installError'), 'error')
+    },
+  })
+
+  const entries = useMemo(() => {
+    const rows = catalog.data?.templates ?? []
+    const needle = query.trim().toLowerCase()
+    if (!needle) return rows
+    return rows.filter((entry) =>
+      [entry.name, entry.standard, entry.category, entry.description].some((value) =>
+        value.toLowerCase().includes(needle),
+      ),
+    )
+  }, [catalog.data?.templates, query])
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={t('templates.library.title')}
+      description={t('templates.library.description')}
+      footer={
+        <Button variant="ghost" onClick={onClose}>
+          {t('common.close')}
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={t('templates.searchPlaceholder')}
+        />
+        {catalog.isLoading ? (
+          <div className="space-y-2">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <Skeleton key={index} className="h-20" />
+            ))}
+          </div>
+        ) : (
+          <ul className="max-h-[60vh] divide-y divide-edge overflow-y-auto rounded-xl border border-edge">
+            {entries.map((entry) => (
+              <li key={entry.slug} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-semibold text-ink">{entry.name}</span>
+                    <Badge className="border-brand/30 bg-brand/10 text-brand">{entry.standard}</Badge>
+                    <Badge>{entry.category}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-muted">{entry.description}</p>
+                  <p className="mt-1.5 text-[11px] text-faint">
+                    {entry.sectionCount} sections · {entry.itemCount} {t('templates.col.questions').toLowerCase()} ·{' '}
+                    {entry.criticalCount} {t('templates.col.critical').toLowerCase()}
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={install.isPending && install.variables === entry.slug}
+                  onClick={() => install.mutate(entry.slug)}
+                >
+                  {t('templates.library.install')}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Modal>
+  )
+}
+
+const SAMPLE_TEMPLATE_CSV = [
+  'section,prompt,type,required,critical,weight,guidance,options,pass_options',
+  'Housekeeping,"Walkways and emergency exits are clear and unobstructed",yesno,true,true,3,"Zero-tolerance check",,',
+  'Equipment,"Fire extinguisher pressure gauge is in the green zone",yesno,true,true,4,,,',
+  'Equipment,"Rack damage classification",choice,true,true,3,,"Green|Amber|Red","Green"',
+  'Sign-off,"Inspector signature",signature,true,false,0,,,',
+].join('\n')
+
+function CsvImportModal({
+  onClose,
+  onImported,
+}: {
+  onClose: () => void
+  onImported: () => Promise<void>
+}) {
+  const { t } = useI18n()
+  const toast = useToast()
+  const [name, setName] = useState('')
+  const [category, setCategory] = useState('')
+  const [csv, setCsv] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const importMutation = useMutation({
+    mutationFn: () =>
+      api.post<{ id: string; name: string; itemCount: number }>('/api/templates/import/csv', {
+        name: name.trim(),
+        category: category.trim() || null,
+        csv,
+      }),
+    onSuccess: async (result) => {
+      toast.push(t('templates.import.imported', { name: result.name, count: result.itemCount }), 'success')
+      await onImported()
+    },
+    onError: (caught: unknown) => {
+      const message = caught instanceof ApiError ? caught.message : t('templates.import.error')
+      setError(message)
+      toast.push(message, 'error')
+    },
+  })
+
+  const downloadSample = () => {
+    const blob = new Blob([SAMPLE_TEMPLATE_CSV], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'fieldward-template-sample.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      title={t('templates.import.title')}
+      description={t('templates.import.description')}
+      footer={
+        <>
+          <Button variant="ghost" onClick={downloadSample}>
+            {t('templates.import.sample')}
+          </Button>
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            loading={importMutation.isPending}
+            disabled={name.trim().length < 3 || csv.trim().length < 5}
+            onClick={() => {
+              setError(null)
+              importMutation.mutate()
+            }}
+          >
+            {t('templates.import.submit')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label={t('templates.editor.name')} required>
+            <Input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={t('templates.editor.namePlaceholder')}
+            />
+          </Field>
+          <Field label={t('templates.editor.category')}>
+            <Input
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              placeholder={t('templates.editor.categoryPlaceholder')}
+            />
+          </Field>
+        </div>
+
+        <Field label={t('templates.import.fileLabel')}>
+          <input
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            className="block w-full rounded-xl border border-edge bg-raised px-3 py-2 text-xs text-muted file:me-3 file:rounded-lg file:border-0 file:bg-overlay file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-ink"
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (!file) return
+              if (!name.trim()) setName(file.name.replace(/\.csv$/i, '').replace(/[_-]+/g, ' '))
+              void file.text().then((text) => setCsv(text))
+            }}
+          />
+        </Field>
+
+        <Field label={t('templates.import.pasteLabel')} hint={t('templates.import.pasteHint')} required>
+          <Textarea
+            rows={7}
+            value={csv}
+            onChange={(event) => setCsv(event.target.value)}
+            placeholder={SAMPLE_TEMPLATE_CSV}
+            className="font-mono text-xs"
+          />
+        </Field>
+
+        {error ? (
+          <p className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-200">
+            {error}
+          </p>
+        ) : null}
+      </div>
+    </Modal>
   )
 }
 

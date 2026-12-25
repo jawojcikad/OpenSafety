@@ -1,8 +1,8 @@
 # Fieldward
 
-**Inspections, corrective actions and compliance reporting — the open-source
-equivalent of SafetyCulture Premium, in one process, on one file, in one command.**
+**The open-source, self-hosted alternative to SafetyCulture (iAuditor) — offline-first field safety inspections, corrective actions (CAPA), and cryptographically verifiable audit reports.**
 
+[![CI](https://github.com/jawojcikad/fieldward/actions/workflows/ci.yml/badge.svg)](https://github.com/jawojcikad/fieldward/actions/workflows/ci.yml)
 [![Stack](https://img.shields.io/badge/stack-Bun%201.4.2%20·%20Hono%20·%20Drizzle-111827?style=flat-square&logo=bun)](https://bun.sh)
 [![Client](https://img.shields.io/badge/client-React%2019%20·%20Vite%207%20·%20Tailwind%20v4-111827?style=flat-square&logo=react)](https://react.dev)
 [![Languages](https://img.shields.io/badge/languages-English%20·%20Polski%20·%20Deutsch%20·%20Español%20·%20العربية-111827?style=flat-square)](#internationalisation)
@@ -10,14 +10,24 @@ equivalent of SafetyCulture Premium, in one process, on one file, in one command
 
 ![Fieldward dashboard — live KPIs, compliance trend and open-action breakdown](docs/images/dashboard.png)
 
-Field-first is a constraint, not a slogan. The target reader is standing in a
-basement holding a phone with gloves on, so every answer is written to an
-IndexedDB outbox *before* it leaves the device, tap targets are glove-sized, and
-the theme is dark and low-glare. Same app, 375 px wide.
+Field-first is a constraint, not a slogan. The target user is standing in a
+steel warehouse or basement holding a phone with gloves on, so every answer is
+written to an IndexedDB outbox *before* it leaves the device, tap targets are
+glove-sized, and the theme is dark and low-glare. Same app, 375 px wide.
 
-The same codebase then scales the other way: switch on PostgreSQL, Redis, a
-background worker and OIDC SSO, and the identical code serves many encapsulated
-customer instances. See [Enterprise layer](#enterprise-layer).
+### Why Fieldward?
+
+| Capability | Fieldward (MIT) | SafetyCulture / iAuditor | Spreadsheets |
+| --- | --- | --- | --- |
+| **Per-seat pricing** | **\$0 (self-hosted)** | \$24–\$29+ / user / month | \$0 |
+| **Data residency & ownership** | **Your SQLite or PostgreSQL** | Vendor cloud | Scattered files |
+| **Tamper-evident audit proof** | **SHA-256 hash chain + report digest** | Vendor logs only | None |
+| **Offline mobile capture** | **IndexedDB outbox + PWA** | Yes | Painful |
+| **Multi-tenant client portals** | **Built-in (ideal for EHS agencies)** | Separate paid orgs | Manual folders |
+| **Starter compliance templates** | **10 built-in (ISO 45001, OSHA, LOTO, HACCP, EU BHP) + CSV import** | Library | DIY |
+| **Enterprise auth (SSO / SCIM / MFA)** | **Included (OIDC, SCIM 2.0, TOTP)** | Enterprise tier only | None |
+
+> **Built for both single plants and EHS consultancies:** run it on one SQLite file for a single warehouse, or deploy with PostgreSQL + Redis and give each client their own isolated, branded instance from one platform control plane.
 
 **Ten runtime dependencies. MIT licensed. Nothing to sign up for.**
 
@@ -50,6 +60,21 @@ not a mockup.</sub>
 
 ## Run it in one line
 
+### From prebuilt Docker image (no clone needed)
+
+```bash
+docker run -d --name fieldward -p 8787:8787 \
+  -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+  -e PUBLIC_ORIGIN="http://localhost:8787" \
+  -v fieldward_data:/data \
+  ghcr.io/jawojcikad/fieldward:latest
+```
+
+Open <http://localhost:8787> and create your first administrator account right in the browser.
+
+### From source (with seeded demo data)
+
 ```bash
 bun install && bun run setup && bun run dev
 ```
@@ -59,6 +84,8 @@ its schema, and `db:seed` fills it with ~110 inspections and ~220 corrective
 actions so every chart and queue is already populated. `bun run dev` then
 starts the API and the Vite dev server. Open <http://localhost:5173> and sign in
 as `anna@fieldward.dev` / `safety2026`.
+
+Includes a **1-click Compliance Template Library** (ISO 45001, OSHA 1910, Forklift Daily, LOTO, Fire Safety, Warehouse Racking, Scaffolding, HACCP, Electrical PAT/RCD, EU/PL BHP) and a **CSV checklist importer** (comma and European semicolon formats).
 
 Full setup, production mode and configuration: [Getting started](#getting-started).
 
@@ -295,15 +322,18 @@ bun run start        # Bun serves the API *and* the built SPA on :8787
 
 ### Production mode — Docker
 
+Pull the multi-arch (`amd64` / `arm64`) image from GHCR, or build locally:
+
 ```bash
-docker build -t fieldward .
 docker run -p 8787:8787 \
   -e JWT_SECRET="$(openssl rand -hex 32)" \
   -e ENCRYPTION_KEY="$(openssl rand -hex 32)" \
   -e PUBLIC_ORIGIN="https://safety.example.com" \
   -v fieldward_data:/data \
-  fieldward
+  ghcr.io/jawojcikad/fieldward:latest
 ```
+
+To build from source instead, run `docker build -t fieldward .` and replace the image name above with `fieldward`.
 
 For multi-node deployments with PostgreSQL, Redis and a dedicated background worker, see [`docker-compose.yml`](docker-compose.yml).
 
@@ -323,7 +353,7 @@ For multi-node deployments with PostgreSQL, Redis and a dedicated background wor
 | `bun run db:seed` | Migrate + seed demo data (skips if users exist) |
 | `bun run db:reset` | Wipe the database, migrate, re-seed |
 | `bun run worker` | Run the background worker (job queue) as its own process |
-| `bun run smoke` | 146-assertion end-to-end API test against a running server |
+| `bun run smoke` | Full end-to-end API & security test suite against a running server |
 | `bun run db:matrix` | Run the whole smoke suite against **SQLite and PostgreSQL**, re-seeding each |
 | `bun run check:redis` | Verify the Redis client against a live Redis (needs `REDIS_URL`) |
 | `bun run check:scale` | Boot **two** API nodes on one Redis and prove cross-node events and shared limits |

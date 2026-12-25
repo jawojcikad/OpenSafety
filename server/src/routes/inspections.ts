@@ -6,6 +6,7 @@ import { db } from '../db/client'
 import { containsInsensitive } from '../db/dialect'
 import {
   answers,
+  auditLog,
   inspections,
   issues,
   memberships,
@@ -17,7 +18,7 @@ import {
 } from '../db/schema'
 import { badRequest, conflict, forbidden, notFound, validate } from '../lib/errors'
 import { record } from '../lib/audit'
-import { newId } from '../lib/ids'
+import { newId, sha256 } from '../lib/ids'
 import { nextInspectionCode } from '../lib/codes'
 import { boolParam, dateParam, intParam } from '../lib/request'
 import {
@@ -330,7 +331,7 @@ routes.get('/:id', requirePermission('inspection:read'), async (c) => {
   const found = row[0]
   if (!found) throw notFound('Inspection not found')
 
-  const [answerRows, issueRows] = await Promise.all([
+  const [answerRows, issueRows, auditRows] = await Promise.all([
     db.select().from(answers).where(eq(answers.inspectionId, id)).orderBy(asc(answers.updatedAt)),
     db
       .select({ issue: issues, site: sites, assignee: assigneeUser, author: users })
@@ -340,7 +341,43 @@ routes.get('/:id', requirePermission('inspection:read'), async (c) => {
       .leftJoin(users, eq(issues.createdBy, users.id))
       .where(and(eq(issues.inspectionId, id), eq(issues.orgId, orgId)))
       .orderBy(desc(issues.createdAt)),
+    db
+      .select({
+        seq: auditLog.seq,
+        action: auditLog.action,
+        hash: auditLog.hash,
+        prevHash: auditLog.prevHash,
+        at: auditLog.at,
+      })
+      .from(auditLog)
+      .where(and(eq(auditLog.orgId, orgId), eq(auditLog.entity, 'inspection'), eq(auditLog.entityId, id)))
+      .orderBy(desc(auditLog.seq))
+      .limit(1),
   ])
+
+  const serializedAnswers = answerRows.map(serializeAnswer)
+  const reportDigest = sha256(
+    JSON.stringify({
+      id: found.inspection.id,
+      code: found.inspection.code,
+      orgId,
+      status: found.inspection.status,
+      submittedAt: found.inspection.submittedAt?.toISOString() ?? null,
+      score: found.inspection.score,
+      maxScore: found.inspection.maxScore,
+      compliancePct: found.inspection.compliancePct,
+      snapshot: found.inspection.snapshot,
+      answers: serializedAnswers.map((a) => ({
+        itemId: a.itemId,
+        value: a.value,
+        compliant: a.compliant,
+        na: a.na,
+        note: a.note,
+        photoIds: a.photoIds,
+      })),
+    }),
+  )
+  const latestAudit = auditRows[0] ?? null
 
   return c.json({
     inspection: {
@@ -353,7 +390,7 @@ routes.get('/:id', requirePermission('inspection:read'), async (c) => {
       }),
       snapshot: found.inspection.snapshot,
     },
-    answers: answerRows.map(serializeAnswer),
+    answers: serializedAnswers,
     issues: issueRows.map((row) =>
       serializeIssue(row.issue, {
         siteName: row.site?.name ?? null,
@@ -362,6 +399,13 @@ routes.get('/:id', requirePermission('inspection:read'), async (c) => {
         inspectionCode: found.inspection.code,
       }),
     ),
+    evidence: {
+      reportDigest,
+      auditSeq: latestAudit?.seq ?? null,
+      auditAction: latestAudit?.action ?? null,
+      auditHash: latestAudit?.hash ?? null,
+      auditAt: latestAudit?.at.toISOString() ?? null,
+    },
   })
 })
 

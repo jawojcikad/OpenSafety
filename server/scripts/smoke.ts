@@ -177,6 +177,34 @@ async function main(): Promise<void> {
   const items = detail.body.sections.flatMap((sectionRow) => sectionRow.items)
   check('template has items of several types', new Set(items.map((item) => item.type)).size > 1)
 
+  const library = await api<{ templates: { slug: string; standard: string; itemCount: number }[] }>('/api/templates/library')
+  check('compliance template library ships at least 10 templates', library.status === 200 && library.body.templates.length >= 10, library.body)
+
+  const installedLib = await api<{ id: string; name: string }>('/api/templates/library/iso-45001/install', { method: 'POST' })
+  check('library template installs cleanly into the current instance', installedLib.status === 201 && Boolean(installedLib.body.id), installedLib.body)
+  if (installedLib.status === 201) {
+    await api(`/api/templates/${installedLib.body.id}`, { method: 'DELETE' })
+  }
+
+  // Test semicolon-delimited European Excel CSV with quoted commas and pipe-separated choices.
+  const csvBody = [
+    'section;prompt;type;required;critical;weight;options;pass_options',
+    'Walkways;"Aisles, exits, and stairs are clear";yesno;true;true;3;;',
+    'Racking;"Damage class";choice;true;true;4;Green|Amber|Red;Green',
+  ].join('\n')
+  const importedCsv = await api<{ id: string; sectionCount: number; itemCount: number }>('/api/templates/import/csv', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Smoke CSV Import', category: 'Audit', csv: csvBody }),
+  })
+  check(
+    'CSV importer parses semicolon-separated templates with sections and choices',
+    importedCsv.status === 201 && importedCsv.body.sectionCount === 2 && importedCsv.body.itemCount === 2,
+    importedCsv.body,
+  )
+  if (importedCsv.status === 201) {
+    await api(`/api/templates/${importedCsv.body.id}`, { method: 'DELETE' })
+  }
+
   section('inspection lifecycle')
   const clientId = `smoke-${Date.now()}`
   const created = await api<{ inspection: { id: string; code: string; itemCount: number } }>('/api/inspections', {
@@ -252,6 +280,17 @@ async function main(): Promise<void> {
     expectStatus: 409,
   })
   check('double submission is blocked', resubmit.status === 409)
+
+  const submittedDetail = await api<{
+    evidence?: { reportDigest?: string; auditSeq?: number | null; auditHash?: string | null }
+  }>(`/api/inspections/${inspectionId}`)
+  check(
+    'inspection report returns a SHA-256 cryptographic evidence seal',
+    submittedDetail.status === 200 &&
+      /^[0-9a-f]{64}$/.test(submittedDetail.body.evidence?.reportDigest ?? '') &&
+      typeof submittedDetail.body.evidence?.auditHash === 'string',
+    submittedDetail.body.evidence,
+  )
 
   section('corrective actions')
   const issues = await api<{ issues: { id: string; code: string; severity: string; status: string; isOverdue: boolean }[] }>(

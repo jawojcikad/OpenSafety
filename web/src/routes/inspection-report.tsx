@@ -40,6 +40,13 @@ interface DetailResponse {
   inspection: Inspection & { snapshot: InspectionSnapshot }
   answers: Answer[]
   issues: Issue[]
+  evidence?: {
+    reportDigest: string
+    auditSeq: number | null
+    auditAction: string | null
+    auditHash: string | null
+    auditAt: string | null
+  }
 }
 
 export default function InspectionReportPage() {
@@ -434,6 +441,32 @@ export default function InspectionReportPage() {
           {inspection.notes?.trim() || t('report.noSummary')}
         </div>
       </Card>
+
+      {/* Cryptographic evidence seal (rendered on screen and in PDF/print exports) */}
+      {data.evidence ? (
+        <Card as="section" className="print-block mt-4">
+          <CardHeader
+            title={t('report.evidence.title')}
+            subtitle={
+              data.evidence.auditSeq !== null
+                ? `seq #${data.evidence.auditSeq} · ${data.evidence.auditAction ?? inspection.status}`
+                : inspection.code
+            }
+          />
+          <dl className="grid gap-3 p-4 text-xs sm:grid-cols-2">
+            <div className="min-w-0">
+              <dt className="text-[10px] tracking-wider text-faint uppercase">{t('report.evidence.digest')}</dt>
+              <dd className="mt-1 break-all font-mono text-[11px] text-ink">{data.evidence.reportDigest}</dd>
+            </div>
+            {data.evidence.auditHash ? (
+              <div className="min-w-0">
+                <dt className="text-[10px] tracking-wider text-faint uppercase">{t('report.evidence.auditHash')}</dt>
+                <dd className="mt-1 break-all font-mono text-[11px] text-ink">{data.evidence.auditHash}</dd>
+              </div>
+            ) : null}
+          </dl>
+        </Card>
+      ) : null}
 
       <p className="no-print mt-6 text-center text-[11px] text-faint">
         {inspection.code} · {t('report.generatedAt', { when: formatDateTime(new Date()) })} · Fieldward

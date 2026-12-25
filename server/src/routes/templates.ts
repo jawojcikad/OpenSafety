@@ -3,11 +3,12 @@ import { z } from 'zod'
 import { and, asc, count, desc, eq, inArray } from 'drizzle-orm'
 import { db } from '../db/client'
 import { ITEM_TYPES, inspections, templateItems, templateSections, templates, users } from '../db/schema'
-import { conflict, notFound, validate } from '../lib/errors'
+import { badRequest, conflict, notFound, validate } from '../lib/errors'
 import { record } from '../lib/audit'
 import { newId, randomToken } from '../lib/ids'
 import { boolParam, requestOrigin } from '../lib/request'
 import { serializeTemplateSummary } from '../lib/serialize'
+import { TEMPLATE_LIBRARY, findLibraryTemplate, parseTemplateCsv } from '../lib/template-library'
 import { requireAuth, requirePermission, requireRole } from '../middleware/auth'
 import type { AppEnv } from '../types'
 import type { InspectionSnapshot, SnapshotItem } from '../db/schema'
@@ -62,6 +63,200 @@ routes.get('/', requirePermission('template:read'), async (c) => {
   return c.json({
     templates: rows.map((row) => serializeTemplateSummary(row.template, { createdByName: row.authorName })),
   })
+})
+
+/** Curated, standards-aligned starter checklists (ISO 45001, OSHA, LOTO, HACCP, BHP). */
+routes.get('/library', requirePermission('template:read'), (c) => {
+  return c.json({
+    templates: TEMPLATE_LIBRARY.map((entry) => ({
+      slug: entry.slug,
+      name: entry.name,
+      standard: entry.standard,
+      category: entry.category,
+      description: entry.description,
+      sectionCount: entry.sections.length,
+      itemCount: entry.sections.reduce((total, section) => total + section.items.length, 0),
+      criticalCount: entry.sections.reduce(
+        (total, section) => total + section.items.filter((item) => item.critical).length,
+        0,
+      ),
+      sections: entry.sections.map((section) => ({
+        title: section.title,
+        itemCount: section.items.length,
+      })),
+    })),
+  })
+})
+
+routes.post('/library/:slug/install', requirePermission('template:manage'), async (c) => {
+  const slug = c.req.param('slug')
+  const preset = findLibraryTemplate(slug)
+  if (!preset) throw notFound('Library template not found')
+
+  const actor = c.get('user')
+  const orgId = c.get('org').id
+  const now = new Date()
+  const templateId = newId('tpl')
+
+  await db.transaction(async (tx) => {
+    await tx.insert(templates).values({
+      id: templateId,
+      name: preset.name,
+      description: preset.description,
+      category: preset.category,
+      version: 1,
+      isArchived: false,
+      orgId,
+      itemCount: preset.sections.reduce((total, section) => total + section.items.length, 0),
+      criticalCount: preset.sections.reduce(
+        (total, section) => total + section.items.filter((item) => item.critical).length,
+        0,
+      ),
+      qrToken: randomToken(12),
+      createdBy: actor.id,
+      createdAt: now,
+      updatedAt: now,
+    })
+
+    for (const [sectionIndex, section] of preset.sections.entries()) {
+      const sectionId = newId('sec')
+      await tx.insert(templateSections).values({
+        id: sectionId,
+        templateId,
+        title: section.title,
+        description: section.description ?? null,
+        order: sectionIndex,
+      })
+      for (const [itemIndex, item] of section.items.entries()) {
+        await tx.insert(templateItems).values({
+          id: newId('itm'),
+          sectionId,
+          prompt: item.prompt,
+          guidance: item.guidance ?? null,
+          type: item.type,
+          required: item.required ?? true,
+          allowNa: item.allowNa ?? true,
+          weight: item.weight ?? 1,
+          critical: item.critical ?? false,
+          minPass: item.minPass ?? null,
+          maxValue: item.maxValue ?? null,
+          options: item.options ?? null,
+          passOptions: item.passOptions ?? null,
+          order: itemIndex,
+        })
+      }
+    }
+  })
+
+  record({
+    userId: actor.id,
+    actorName: actor.name,
+    orgId,
+    requestId: c.get('requestId'),
+    action: 'template.installed',
+    entity: 'template',
+    entityId: templateId,
+    summary: `${actor.name} installed library template “${preset.name}” (${preset.standard})`,
+    meta: { librarySlug: preset.slug, standard: preset.standard },
+  })
+
+  return c.json({ id: templateId, name: preset.name }, 201)
+})
+
+const csvImportSchema = z.object({
+  name: z.string().trim().min(3, 'Give the imported template a name').max(140),
+  category: z.string().trim().max(80).nullish(),
+  description: z.string().trim().max(1000).nullish(),
+  csv: z.string().min(5, 'Paste or upload a CSV checklist').max(500_000),
+})
+
+routes.post('/import/csv', requirePermission('template:manage'), async (c) => {
+  const body = validate(csvImportSchema, await c.req.json())
+  const actor = c.get('user')
+  const orgId = c.get('org').id
+
+  let parsed: ReturnType<typeof parseTemplateCsv>
+  try {
+    parsed = parseTemplateCsv(body.csv)
+  } catch (error) {
+    throw badRequest(error instanceof Error ? error.message : 'Could not parse CSV checklist')
+  }
+
+  const now = new Date()
+  const templateId = newId('tpl')
+  const criticalCount = parsed.sections.reduce(
+    (total, section) => total + section.items.filter((item) => item.critical).length,
+    0,
+  )
+
+  await db.transaction(async (tx) => {
+    await tx.insert(templates).values({
+      id: templateId,
+      name: body.name,
+      description: body.description ?? null,
+      category: body.category ?? null,
+      version: 1,
+      isArchived: false,
+      orgId,
+      itemCount: parsed.itemCount,
+      criticalCount,
+      qrToken: randomToken(12),
+      createdBy: actor.id,
+      createdAt: now,
+      updatedAt: now,
+    })
+
+    for (const [sectionIndex, section] of parsed.sections.entries()) {
+      const sectionId = newId('sec')
+      await tx.insert(templateSections).values({
+        id: sectionId,
+        templateId,
+        title: section.title,
+        description: section.description ?? null,
+        order: sectionIndex,
+      })
+      for (const [itemIndex, item] of section.items.entries()) {
+        await tx.insert(templateItems).values({
+          id: newId('itm'),
+          sectionId,
+          prompt: item.prompt,
+          guidance: item.guidance ?? null,
+          type: item.type,
+          required: item.required ?? true,
+          allowNa: item.allowNa ?? true,
+          weight: item.weight ?? 1,
+          critical: item.critical ?? false,
+          minPass: item.minPass ?? null,
+          maxValue: item.maxValue ?? null,
+          options: item.options ?? null,
+          passOptions: item.passOptions ?? null,
+          order: itemIndex,
+        })
+      }
+    }
+  })
+
+  record({
+    userId: actor.id,
+    actorName: actor.name,
+    orgId,
+    requestId: c.get('requestId'),
+    action: 'template.imported',
+    entity: 'template',
+    entityId: templateId,
+    summary: `${actor.name} imported CSV template “${body.name}” (${parsed.itemCount} questions)`,
+    meta: { sections: parsed.sections.length, items: parsed.itemCount },
+  })
+
+  return c.json(
+    {
+      id: templateId,
+      name: body.name,
+      sectionCount: parsed.sections.length,
+      itemCount: parsed.itemCount,
+    },
+    201,
+  )
 })
 
 routes.get('/:id', requirePermission('template:read'), async (c) => {
